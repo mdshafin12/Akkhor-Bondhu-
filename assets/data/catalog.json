@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "languages": ["bn", "en", "ar"],
+  "imageModel": "stable-id",
+  "assetRoot": "assets/images",
+  "categories": {
+    "fruits": ["mango", "apple", "banana", "orange", "grapes", "watermelon", "pineapple", "guava", "jackfruit"],
+    "animals": ["cat", "dog", "cow", "goat", "elephant", "lion", "tiger", "rabbit", "horse", "monkey"],
+    "birds": ["parrot", "crow", "duck", "hen", "pigeon", "eagle"],
+    "food": ["rice", "bread", "egg", "fish", "milk", "cake"],
+    "objects": ["book", "pencil", "chair", "table", "clock", "bag", "school_bus"],
+    "nature": ["sun", "moon", "tree", "flower", "rose", "river", "cloud", "rain"],
+    "vehicles": ["car", "bus", "bicycle", "train", "airplane", "boat"],
+    "toys": ["ball", "blocks", "doll", "teddy", "kite", "toy_car"],
+    "concepts": ["python", "camel", "sage", "ektara", "yam", "medicine", "glasses", "umbrella", "coconut", "magpie", "water_lily", "hat", "ice", "jug", "nest", "queen", "xylophone", "yak", "zebra", "door", "fox", "bear", "corn", "pomegranate", "frog", "deer", "eye", "gazelle", "lemon", "star", "hand"],
+    "vegetables": ["tomato", "potato", "carrot", "eggplant", "spinach"],
+    "family": ["mother", "father", "baby"],
+    "body": ["ear", "nose", "foot"],
+    "bangladesh": ["bangladesh_flag", "rickshaw", "shaheed_minar", "water_lily_bd"],
+    "colors": ["red_color", "blue_color"],
+    "shapes": ["circle", "square", "triangle"]
+  }
+}
