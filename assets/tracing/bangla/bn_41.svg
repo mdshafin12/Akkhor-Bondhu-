@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-letter="ষ" data-guide-width="52" data-trace-width="22">
+ <g id="strokes" fill="none" stroke="#b0bec5" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
+  <path id="stroke-1" data-order="1" data-guides="0,0.5" data-required="0.72" d="M 151.0 170.0 C 166.2 170.0 147.5 169.5 242.0 170.0 C 336.5 170.5 617.0 173.2 718.0 173.0 C 819.0 172.8 826.3 169.7 848.0 169.0"/>
+  <path id="stroke-2" data-order="2" data-guides="0,0.5" data-required="0.72" d="M 243.0 171.0 C 243.0 182.0 241.8 224.3 243.0 237.0 C 244.2 249.7 233.2 240.0 250.0 247.0 C 266.8 254.0 308.8 264.2 344.0 279.0 C 379.2 293.8 440.3 325.7 461.0 336.0 C 481.7 346.3 464.2 334.2 468.0 341.0 C 471.8 347.8 481.3 371.0 484.0 377.0"/>
+  <path id="stroke-3" data-order="3" data-guides="0" data-required="0.72" d="M 719.0 174.0 C 719.2 226.0 720.5 433.3 720.0 486.0 C 719.5 538.7 716.7 489.3 716.0 490.0"/>
+  <path id="stroke-4" data-order="4" data-guides="0" data-required="0.72" d="M 180.0 270.0 L 242.0 238.0"/>
+  <path id="stroke-5" data-order="5" data-guides="0,0.5" data-required="0.72" d="M 483.0 378.0 C 480.3 382.3 490.7 389.7 467.0 404.0 C 443.3 418.3 374.7 446.8 341.0 464.0 C 307.3 481.2 280.2 495.3 265.0 507.0 C 249.8 518.7 251.2 521.8 250.0 534.0 C 248.8 546.2 240.3 568.7 258.0 580.0 C 275.7 591.3 325.7 593.2 356.0 602.0 C 386.3 610.8 409.7 618.5 440.0 633.0 C 470.3 647.5 504.0 664.5 538.0 689.0 C 572.0 713.5 615.0 760.8 644.0 780.0 C 673.0 799.2 700.7 800.0 712.0 804.0"/>
+  <path id="stroke-6" data-order="6" data-guides="0,0.5" data-required="0.72" d="M 485.0 378.0 C 496.5 380.8 527.0 379.8 554.0 395.0 C 581.0 410.2 620.2 453.0 647.0 469.0 C 673.8 485.0 703.7 487.3 715.0 491.0"/>
+  <path id="stroke-7" data-order="7" data-guides="0" data-required="0.72" d="M 716.0 492.0 C 716.5 542.8 719.5 745.2 719.0 797.0 C 718.5 848.8 714.0 802.0 713.0 803.0"/>
+  <path id="stroke-8" data-order="8" data-guides="0" data-required="0.72" d="M 180.0 509.0 L 249.0 535.0"/>
+  <path id="stroke-9" data-order="9" data-guides="0" data-required="0.72" d="M 713.0 805.0 L 719.0 824.0"/>
+ </g>
+</svg>

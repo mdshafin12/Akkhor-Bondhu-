@@ -26,6 +26,12 @@ extension DifficultyInfo on Difficulty {
       };
 }
 
+int quizRoundCount(Difficulty difficulty) => switch (difficulty) {
+      Difficulty.easy => 10,
+      Difficulty.medium => 15,
+      Difficulty.challenge => 20,
+    };
+
 class QuestionDeck<T> {
   QuestionDeck(Iterable<T> values, {Random? random})
       : _source = List<T>.unmodifiable(values),

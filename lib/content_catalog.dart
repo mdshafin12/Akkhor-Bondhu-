@@ -1,8 +1,78 @@
 class ObjectEntry {
   const ObjectEntry(
-      this.id, this.category, this.asset, this.bn, this.en, this.ar);
-  final String id, category, asset, bn, en, ar;
+      this.id, this.category, this.originalAsset, this.bn, this.en, this.ar);
+  final String id, category, originalAsset, bn, en, ar;
+
+  /// Lesson subjects use lossless transparent cutouts. Other catalog entries
+  /// retain their original offline assets, so no unrelated fallback is ever
+  /// substituted.
+  String get asset => lessonTransparentImageIds.contains(id)
+      ? 'assets/images/transparent/$id.png'
+      : originalAsset;
 }
+
+const lessonTransparentImageIds = <String>{
+  'apple',
+  'ball',
+  'banana',
+  'bear',
+  'blocks',
+  'boat',
+  'book',
+  'bread',
+  'camel',
+  'car',
+  'cat',
+  'clock',
+  'cloud',
+  'coconut',
+  'corn',
+  'deer',
+  'dog',
+  'door',
+  'eagle',
+  'ektara',
+  'elephant',
+  'eye',
+  'fish',
+  'flower',
+  'fox',
+  'frog',
+  'gazelle',
+  'glasses',
+  'grapes',
+  'hand',
+  'hat',
+  'horse',
+  'ice',
+  'jug',
+  'kite',
+  'lemon',
+  'lion',
+  'magpie',
+  'mango',
+  'medicine',
+  'moon',
+  'nest',
+  'orange',
+  'parrot',
+  'pomegranate',
+  'python',
+  'queen',
+  'rabbit',
+  'rose',
+  'sage',
+  'star',
+  'sun',
+  'tiger',
+  'umbrella',
+  'water_lily',
+  'watermelon',
+  'xylophone',
+  'yak',
+  'yam',
+  'zebra',
+};
 
 class Item {
   const Item(this.letter, this.word, this.english, this.imageId,

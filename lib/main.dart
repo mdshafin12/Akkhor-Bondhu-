@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -7,9 +8,12 @@ import 'content_catalog.dart';
 import 'game_core.dart';
 import 'audio_service.dart';
 import 'guide_system.dart';
+import 'game_feedback_overlay.dart';
 export 'content_catalog.dart';
 export 'game_core.dart';
 export 'guide_system.dart';
+export 'audio_service.dart';
+export 'game_feedback_overlay.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,7 +23,7 @@ void main() async {
 
 class AppState extends ChangeNotifier {
   int stars = 125, xp = 40, games = 0, letters = 0, words = 0;
-  String name = 'রাফি';
+  String name = '';
   bool sound = true,
       music = true,
       animations = true,
@@ -39,7 +43,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await load();
-      initializationProgress = .68;
+      initializationProgress = .55;
+      notifyListeners();
+      await AudioService.instance.initialize(
+        soundEnabled: sound,
+        musicEnabled: music,
+      );
+      initializationProgress = .78;
       notifyListeners();
       if (EducationalContentRepository.unresolvedLessonImageIds.isNotEmpty) {
         throw StateError('শিক্ষার কিছু ছবি পাওয়া যায়নি');
@@ -61,7 +71,15 @@ class AppState extends ChangeNotifier {
     games = p.getInt('games') ?? 0;
     letters = p.getInt('letters') ?? 0;
     words = p.getInt('words') ?? 0;
-    name = p.getString('name') ?? 'রাফি';
+    final storedName = (p.getString('name') ?? '').trim();
+    final optionalNameMigrated = p.getBool('profileNameOptionalV1') ?? false;
+    if (!optionalNameMigrated && storedName == 'রাফি') {
+      name = '';
+      await p.remove('name');
+    } else {
+      name = storedName;
+    }
+    await p.setBool('profileNameOptionalV1', true);
     sound = p.getBool('sound') ?? true;
     music = p.getBool('music') ?? true;
     animations = p.getBool('animations') ?? true;
@@ -81,6 +99,12 @@ class AppState extends ChangeNotifier {
     await p.setInt('games', games);
     await p.setInt('letters', letters);
     await p.setInt('words', words);
+    if (name.isEmpty) {
+      await p.remove('name');
+    } else {
+      await p.setString('name', name);
+    }
+    await p.setBool('profileNameOptionalV1', true);
     await p.setBool('sound', sound);
     await p.setBool('music', music);
     await p.setBool('animations', animations);
@@ -141,11 +165,30 @@ class AppState extends ChangeNotifier {
   }
 
   void setting(String k, bool v) {
-    if (k == 'sound') sound = v;
-    if (k == 'music') music = v;
+    if (k == 'sound') {
+      sound = v;
+      AudioService.instance.setPreferences(sound: v);
+    }
+    if (k == 'music') {
+      music = v;
+      AudioService.instance.setPreferences(music: v);
+    }
     if (k == 'animation') animations = v;
     if (k == 'english') englishUi = v;
     save();
+    notifyListeners();
+  }
+
+  Future<void> updateName(String value) async {
+    final trimmed = value.trim();
+    name = trimmed.characters.take(30).toString();
+    final p = await SharedPreferences.getInstance();
+    if (name.isEmpty) {
+      await p.remove('name');
+    } else {
+      await p.setString('name', name);
+    }
+    await p.setBool('profileNameOptionalV1', true);
     notifyListeners();
   }
 
@@ -157,6 +200,7 @@ class AppState extends ChangeNotifier {
     favorites.clear();
     achievements.clear();
     tracedLetters.clear();
+    name = '';
     missionClaimed = false;
     notifyListeners();
   }
@@ -174,13 +218,17 @@ final router = GoRouter(initialLocation: '/', routes: [
   GoRoute(
       path: '/keyboard',
       builder: (_, __) => const GuideOverlay(child: KeyboardAdventure())),
-  GoRoute(
-      path: '/numbers',
-      builder: (_, __) => const GuideOverlay(child: Numbers())),
+  GoRoute(path: '/numbers', builder: (_, __) => const Numbers()),
   GoRoute(
       path: '/games/:id',
-      builder: (_, s) =>
-          GuideOverlay(child: GameRoute(id: s.pathParameters['id']!))),
+      builder: (_, s) {
+        final id = s.pathParameters['id']!;
+        // Trace owns an immersive mascot scene. Wrapping it in GuideOverlay
+        // would render a second mascot over the writing controls.
+        return id == 'trace'
+            ? const Trace()
+            : GuideOverlay(child: GameRoute(id: id));
+      }),
   GoRoute(
       path: '/discover/:id',
       builder: (_, s) =>
@@ -205,6 +253,9 @@ class AkkhorApp extends StatelessWidget {
             ),
         theme: ThemeData(
             useMaterial3: true,
+            // InkSparkle's fragment shader is not available on a few modest
+            // Android GPUs. InkRipple keeps taps animated without that crash.
+            splashFactory: InkRipple.splashFactory,
             colorScheme:
                 ColorScheme.fromSeed(seedColor: const Color(0xff0ca9ea)),
             scaffoldBackgroundColor: const Color(0xffdff7ff),
@@ -218,28 +269,32 @@ class Sky extends StatelessWidget {
   const Sky({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => Container(
-      decoration: const BoxDecoration(
-          gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-            Color(0xff28c7f7),
-            Color(0xffd8f7ff),
-            Color(0xff78dd45)
-          ])),
-      child: SafeArea(
-          child: Stack(children: [
-        const Positioned(
-            top: 18,
-            left: 18,
-            child: Icon(Icons.cloud, color: Colors.white70, size: 70)),
-        const Positioned(
-            top: 75,
-            right: 18,
-            child: Icon(Icons.cloud, color: Colors.white60, size: 50)),
-        child
-      ])));
+  Widget build(BuildContext context) => Theme(
+      data: Theme.of(context).copyWith(splashFactory: InkRipple.splashFactory),
+      child: Material(
+          type: MaterialType.transparency,
+          child: Container(
+              decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                    Color(0xff28c7f7),
+                    Color(0xffd8f7ff),
+                    Color(0xff78dd45)
+                  ])),
+              child: SafeArea(
+                  child: Stack(children: [
+                const Positioned(
+                    top: 18,
+                    left: 18,
+                    child: Icon(Icons.cloud, color: Colors.white70, size: 70)),
+                const Positioned(
+                    top: 75,
+                    right: 18,
+                    child: Icon(Icons.cloud, color: Colors.white60, size: 50)),
+                child
+              ])))));
 }
 
 class Wood extends StatelessWidget {
@@ -271,23 +326,36 @@ class Wood extends StatelessWidget {
 }
 
 class Photo extends StatelessWidget {
-  const Photo(this.imageId, {super.key, this.size = 150, this.fallbackLabel});
+  const Photo(this.imageId,
+      {super.key,
+      this.size = 150,
+      this.width,
+      this.height,
+      this.fit = BoxFit.contain,
+      this.contentPadding = const EdgeInsets.all(6),
+      this.fallbackLabel});
   final String imageId;
   final double size;
+  final double? width, height;
+  final BoxFit fit;
+  final EdgeInsetsGeometry contentPadding;
   final String? fallbackLabel;
   @override
   Widget build(BuildContext context) {
     final entry = EducationalContentRepository.image(imageId);
+    final resolvedWidth = width ?? size;
+    final resolvedHeight = height ?? size;
     Widget unavailable() => Container(
         key: ValueKey('missing-image-$imageId'),
-        width: size,
-        height: size,
+        width: resolvedWidth,
+        height: resolvedHeight,
         padding: const EdgeInsets.all(8),
         color: const Color(0xfffffff2),
         alignment: Alignment.center,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.image_not_supported_outlined,
-              color: Colors.grey.shade500, size: size * .28),
+              color: Colors.grey.shade500,
+              size: min(resolvedWidth, resolvedHeight) * .28),
           const SizedBox(height: 5),
           const Text('ছবি পাওয়া যায়নি',
               textAlign: TextAlign.center,
@@ -306,16 +374,66 @@ class Photo extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         child: entry == null
             ? unavailable()
-            : SizedBox(
-                width: size,
-                height: size,
+            : Container(
+                width: resolvedWidth,
+                height: resolvedHeight,
+                color: const Color(0xfffffff2),
+                padding: contentPadding,
                 child: Image.asset(entry.asset,
                     key: ValueKey('educational-image-${entry.id}'),
                     semanticLabel: fallbackLabel ?? entry.en,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: false,
+                    fit: fit,
+                    alignment: Alignment.center,
+                    gaplessPlayback: true,
                     errorBuilder: (_, __, ___) => unavailable())));
   }
+}
+
+/// Detects a back gesture only when it starts at the screen's left edge.
+/// Listener keeps it out of the gesture arena, so card swipes still navigate
+/// between letters without conflicting with the exit gesture.
+class EdgeBackGesture extends StatefulWidget {
+  const EdgeBackGesture({super.key, required this.onBack, required this.child});
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  State<EdgeBackGesture> createState() => _EdgeBackGestureState();
+}
+
+class _EdgeBackGestureState extends State<EdgeBackGesture> {
+  int? _pointer;
+  Offset? _start;
+
+  void _down(PointerDownEvent event) {
+    if (event.localPosition.dx <= 24) {
+      _pointer = event.pointer;
+      _start = event.localPosition;
+    }
+  }
+
+  void _up(PointerUpEvent event) {
+    if (event.pointer != _pointer || _start == null) return;
+    final delta = event.localPosition - _start!;
+    _pointer = null;
+    _start = null;
+    if (delta.dx >= 80 && delta.dy.abs() <= 60) widget.onBack();
+  }
+
+  void _cancel(PointerCancelEvent event) {
+    if (event.pointer == _pointer) {
+      _pointer = null;
+      _start = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _down,
+      onPointerUp: _up,
+      onPointerCancel: _cancel,
+      child: widget.child);
 }
 
 class Bounce extends StatefulWidget {
@@ -344,6 +462,7 @@ class _BounceState extends State<Bounce> {
           onTapCancel: () => setState(() => down = false),
           onTapUp: (_) {
             setState(() => down = false);
+            AudioService.instance.playEffect('tap');
             widget.onTap();
           },
           child: Container(
@@ -398,6 +517,7 @@ class _WelcomeState extends State<Welcome> with SingleTickerProviderStateMixin {
     final started = DateTime.now();
     try {
       await context.read<AppState>().initialize();
+      await AudioService.instance.playGuide('welcome');
       final elapsed = DateTime.now().difference(started);
       const minimum = Duration(milliseconds: 1500);
       if (elapsed < minimum) await Future<void>.delayed(minimum - elapsed);
@@ -511,8 +631,22 @@ class _ShellState extends State<Shell> {
   }
 }
 
-class Home extends StatelessWidget {
+class Home extends StatefulWidget {
   const Home({super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await AudioService.instance.startMusic();
+      await AudioService.instance.playGuide('home_prompt');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -562,7 +696,10 @@ class Home extends StatelessWidget {
                           AssetImage('assets/images/guide/tiger_guide.png')),
                   const SizedBox(width: 8),
                   Expanded(
-                      child: Text('আসসালামু আলাইকুম!\n${s.name}',
+                      child: Text(
+                          s.name.isEmpty
+                              ? 'আসসালামু আলাইকুম!'
+                              : 'আসসালামু আলাইকুম!\n${s.name}',
                           style: const TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w900))),
                   Chip(
@@ -913,6 +1050,61 @@ class Rewards extends StatelessWidget {
 
 class Profile extends StatelessWidget {
   const Profile({super.key});
+
+  Future<void> _editName(BuildContext context, AppState state) async {
+    final controller = TextEditingController(text: state.name);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title:
+              Text(state.name.isEmpty ? 'নাম যোগ করুন' : 'নাম পরিবর্তন করুন'),
+          content: TextField(
+            key: const Key('profile-name-field'),
+            controller: controller,
+            autofocus: true,
+            maxLength: 30,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'শিশুর নাম (ঐচ্ছিক)',
+              hintText: 'নাম লিখুন',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (value) async {
+              await state.updateName(value);
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+          ),
+          actions: [
+            if (state.name.isNotEmpty)
+              TextButton(
+                key: const Key('profile-name-clear'),
+                onPressed: () async {
+                  await state.updateName('');
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                child: const Text('নাম মুছুন'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('বাতিল'),
+            ),
+            FilledButton(
+              key: const Key('profile-name-save'),
+              onPressed: () async {
+                await state.updateName(controller.text);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
+              child: const Text('সংরক্ষণ'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -923,10 +1115,20 @@ class Profile extends StatelessWidget {
           radius: 65,
           backgroundColor: Colors.white,
           backgroundImage: AssetImage('assets/images/guide/tiger_guide.png')),
-      Text(s.name,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-              fontSize: 28, fontWeight: FontWeight.w900, color: Colors.indigo)),
+      if (s.name.isNotEmpty)
+        Text(s.name,
+            key: const Key('profile-name'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+                color: Colors.indigo)),
+      TextButton.icon(
+        key: const Key('profile-name-edit'),
+        onPressed: () => _editName(context, s),
+        icon: Icon(s.name.isEmpty ? Icons.person_add : Icons.edit),
+        label: Text(s.name.isEmpty ? 'নাম যোগ করুন' : 'নাম পরিবর্তন করুন'),
+      ),
       Text('Level ${s.level} ⭐', textAlign: TextAlign.center),
       Card(
           child: Padding(
@@ -970,6 +1172,8 @@ class Learn extends StatefulWidget {
 class _LearnState extends State<Learn> {
   int selected = 0;
   int slideDirection = 1;
+  bool _selectionLocked = false;
+  Timer? _selectionUnlockTimer;
   late final List<Item> data;
 
   bool get isBangla => widget.lang == 'bangla';
@@ -979,9 +1183,18 @@ class _LearnState extends State<Learn> {
   void initState() {
     super.initState();
     data = EducationalContentRepository.lessonsFor(widget.lang);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      AudioService.instance.playPronunciation(selected, widget.lang);
+    });
   }
 
   void selectLetter(int index, {bool recordProgress = true}) {
+    if (index == selected || _selectionLocked) return;
+    _selectionLocked = true;
+    _selectionUnlockTimer?.cancel();
+    _selectionUnlockTimer = Timer(const Duration(milliseconds: 300), () {
+      _selectionLocked = false;
+    });
     setState(() {
       slideDirection =
           index == (selected - 1 + data.length) % data.length ? -1 : 1;
@@ -990,209 +1203,231 @@ class _LearnState extends State<Learn> {
     if (recordProgress) {
       context.read<AppState>().explore('${widget.lang}-$index');
     }
+    AudioService.instance.playPronunciation(index, widget.lang);
+  }
+
+  @override
+  void dispose() {
+    _selectionUnlockTimer?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final item = data[selected];
     final state = context.watch<AppState>();
-    final title = isBangla
-        ? 'বাংলা শেখা'
-        : widget.lang == 'english'
-            ? 'English ABC'
-            : 'تعلّم العربية';
 
     return Scaffold(
       body: Sky(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final selectorHeight = min(
-              (constraints.maxHeight * .35).clamp(180.0, 320.0),
-              max(150.0, constraints.maxHeight - 350),
-            ).toDouble();
-            return Column(
-              children: [
-                Row(
-                  children: [
-                    IconButton.filled(
-                      onPressed: () => context.pop(),
-                      icon: const Icon(Icons.arrow_back),
-                    ),
-                    Expanded(child: Wood(title)),
-                  ],
-                ),
-                SizedBox(
-                  height: 76,
-                  child: MascotGuide(
-                    compact: true,
-                    message: GuideMessage(
-                      bn: '${item.letter} — ${item.word}। ছবি দেখো ও উচ্চারণ শোনো।',
-                      reaction: GuideReaction.speak,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onHorizontalDragEnd: (details) {
-                      final velocity = details.primaryVelocity ?? 0;
-                      if (velocity.abs() < 250) return;
-                      selectLetter(velocity > 0
-                          ? (selected - 1 + data.length) % data.length
-                          : (selected + 1) % data.length);
-                    },
-                    child: Card(
-                      key: const ValueKey('learning-card'),
-                      margin: const EdgeInsets.fromLTRB(13, 4, 13, 8),
-                      color: const Color(0xfffffff5),
-                      child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 280),
-                          transitionBuilder: (child, animation) {
-                            final offset = Tween<Offset>(
-                              begin: Offset(slideDirection.toDouble(), 0),
-                              end: Offset.zero,
-                            ).animate(CurvedAnimation(
-                                parent: animation, curve: Curves.easeOutCubic));
-                            return FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                    position: offset, child: child));
-                          },
-                          child: Padding(
-                            key: ValueKey('learning-content-$selected'),
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
+        child: EdgeBackGesture(
+          onBack: () => context.pop(),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final selectorHeight = min(
+                (constraints.maxHeight * .35).clamp(180.0, 320.0),
+                max(150.0, constraints.maxHeight - 350),
+              ).toDouble();
+              return Column(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragEnd: (details) {
+                        final velocity = details.primaryVelocity ?? 0;
+                        if (velocity.abs() < 250) return;
+                        selectLetter(velocity > 0
+                            ? (selected - 1 + data.length) % data.length
+                            : (selected + 1) % data.length);
+                      },
+                      child: Card(
+                        key: const ValueKey('learning-card'),
+                        margin: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                        color: const Color(0xfffffff5),
+                        child: Stack(children: [
+                          AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 280),
+                              transitionBuilder: (child, animation) {
+                                final offset = Tween<Offset>(
+                                  begin: Offset(slideDirection.toDouble(), 0),
+                                  end: Offset.zero,
+                                ).animate(CurvedAnimation(
+                                    parent: animation,
+                                    curve: Curves.easeOutCubic));
+                                return FadeTransition(
+                                    opacity: animation,
+                                    child: SlideTransition(
+                                        position: offset, child: child));
+                              },
+                              child: Padding(
+                                key: ValueKey('learning-content-$selected'),
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                                child: Column(
                                   children: [
-                                    IconButton(
-                                      tooltip: 'আগের অক্ষর',
-                                      onPressed: () => selectLetter(
-                                        (selected - 1 + data.length) %
-                                            data.length,
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 43),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'আগের অক্ষর',
+                                            onPressed: () => selectLetter(
+                                              (selected - 1 + data.length) %
+                                                  data.length,
+                                            ),
+                                            icon: const Icon(Icons.chevron_left,
+                                                size: 36),
+                                          ),
+                                          Flexible(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                item.letter,
+                                                textDirection: isArabic
+                                                    ? TextDirection.rtl
+                                                    : null,
+                                                style: TextStyle(
+                                                  fontSize:
+                                                      widget.lang == 'english'
+                                                          ? 50
+                                                          : 66,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: Colors.red,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'পরের অক্ষর',
+                                            onPressed: () => selectLetter(
+                                              (selected + 1) % data.length,
+                                            ),
+                                            icon: const Icon(
+                                                Icons.chevron_right,
+                                                size: 36),
+                                          ),
+                                        ],
                                       ),
-                                      icon: const Icon(Icons.chevron_left,
-                                          size: 36),
                                     ),
-                                    Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          item.letter,
-                                          textDirection: isArabic
-                                              ? TextDirection.rtl
-                                              : null,
-                                          style: TextStyle(
-                                            fontSize: widget.lang == 'english'
-                                                ? 50
-                                                : 66,
-                                            fontWeight: FontWeight.w900,
-                                            color: Colors.red,
+                                    Expanded(
+                                      child: LayoutBuilder(
+                                        builder: (context, imageConstraints) {
+                                          final maxImageWidth =
+                                              constraints.maxWidth > 600
+                                                  ? 380.0
+                                                  : 320.0;
+                                          final imageWidth = min(
+                                              imageConstraints.maxWidth * .92,
+                                              maxImageWidth);
+                                          final imageHeight = min(
+                                              imageConstraints.maxHeight,
+                                              imageWidth * .72);
+                                          return Center(
+                                            child: Photo(
+                                              item.imageId,
+                                              key: ValueKey(
+                                                  'lesson-photo-${widget.lang}-${item.imageId}'),
+                                              fallbackLabel: item.word,
+                                              width: imageWidth,
+                                              height: imageHeight,
+                                              fit: BoxFit.contain,
+                                              contentPadding:
+                                                  const EdgeInsets.all(4),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    Text(
+                                      item.word,
+                                      textAlign: TextAlign.center,
+                                      textDirection:
+                                          isArabic ? TextDirection.rtl : null,
+                                      style: const TextStyle(
+                                        fontSize: 27,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    Text(
+                                      item.english,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 18),
+                                    ),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        IconButton.filled(
+                                          tooltip: 'উচ্চারণ শুনুন',
+                                          onPressed: () async {
+                                            final played = await AudioService
+                                                .instance
+                                                .playPronunciation(
+                                              selected,
+                                              widget.lang,
+                                              soundEnabled: state.sound,
+                                            );
+                                            if (!played && context.mounted) {
+                                              audioMissing(context);
+                                            }
+                                          },
+                                          icon: const Icon(Icons.volume_up),
+                                        ),
+                                        const SizedBox(width: 18),
+                                        IconButton.filledTonal(
+                                          tooltip: 'পছন্দের তালিকা',
+                                          onPressed: () => state.favorite(
+                                            '${widget.lang}-${item.letter}',
+                                          ),
+                                          icon: Icon(
+                                            state.favorites.contains(
+                                              '${widget.lang}-${item.letter}',
+                                            )
+                                                ? Icons.favorite
+                                                : Icons.favorite_border,
+                                            color: Colors.pink,
                                           ),
                                         ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'পরের অক্ষর',
-                                      onPressed: () => selectLetter(
-                                        (selected + 1) % data.length,
-                                      ),
-                                      icon: const Icon(Icons.chevron_right,
-                                          size: 36),
+                                      ],
                                     ),
                                   ],
                                 ),
-                                Expanded(
-                                  child: Center(
-                                    child: Photo(
-                                      item.imageId,
-                                      key: ValueKey(
-                                          'lesson-photo-${widget.lang}-${item.imageId}'),
-                                      fallbackLabel: item.word,
-                                      size: constraints.maxWidth > 600
-                                          ? 230
-                                          : 190,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  item.word,
-                                  textAlign: TextAlign.center,
-                                  textDirection:
-                                      isArabic ? TextDirection.rtl : null,
-                                  style: const TextStyle(
-                                    fontSize: 27,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                                Text(
-                                  item.english,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 18),
-                                ),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    IconButton.filled(
-                                      tooltip: 'উচ্চারণ শুনুন',
-                                      onPressed: () async {
-                                        final played = await AudioService
-                                            .instance
-                                            .playPronunciation(
-                                          item.imageId,
-                                          widget.lang,
-                                          soundEnabled: state.sound,
-                                        );
-                                        if (!played && context.mounted) {
-                                          audioMissing(context);
-                                        }
-                                      },
-                                      icon: const Icon(Icons.volume_up),
-                                    ),
-                                    const SizedBox(width: 18),
-                                    IconButton.filledTonal(
-                                      tooltip: 'পছন্দের তালিকা',
-                                      onPressed: () => state.favorite(
-                                        '${widget.lang}-${item.letter}',
-                                      ),
-                                      icon: Icon(
-                                        state.favorites.contains(
-                                          '${widget.lang}-${item.letter}',
-                                        )
-                                            ? Icons.favorite
-                                            : Icons.favorite_border,
-                                        color: Colors.pink,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                              )),
+                          Positioned(
+                            top: 7,
+                            left: 7,
+                            child: IconButton.filled(
+                              key: const ValueKey('learning-back'),
+                              tooltip: 'ফিরে যান',
+                              onPressed: () => context.pop(),
+                              icon: const Icon(Icons.arrow_back),
                             ),
-                          )),
+                          ),
+                        ]),
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(
-                  height: selectorHeight,
-                  child: _AlphabetBook(
-                    data: data,
-                    selected: selected,
-                    language: widget.lang,
-                    onSelected: selectLetter,
+                  SizedBox(
+                    height: selectorHeight,
+                    child: _AlphabetBook(
+                      data: data,
+                      selected: selected,
+                      language: widget.lang,
+                      onSelected: selectLetter,
+                    ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
   }
 }
 
-class _AlphabetBook extends StatelessWidget {
+class _AlphabetBook extends StatefulWidget {
   const _AlphabetBook({
     required this.data,
     required this.selected,
@@ -1206,9 +1441,136 @@ class _AlphabetBook extends StatelessWidget {
   final ValueChanged<int> onSelected;
 
   @override
+  State<_AlphabetBook> createState() => _AlphabetBookState();
+}
+
+class _AlphabetBookState extends State<_AlphabetBook> {
+  final ScrollController _scrollController = ScrollController();
+  late List<GlobalKey> _tileKeys;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetKeys();
+    _scheduleNextCueVisibility();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AlphabetBook oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.language != widget.language ||
+        oldWidget.data.length != widget.data.length) {
+      _resetKeys();
+    }
+    if (oldWidget.selected != widget.selected ||
+        oldWidget.language != widget.language) {
+      _scheduleNextCueVisibility();
+    }
+  }
+
+  void _resetKeys() {
+    _tileKeys = List<GlobalKey>.generate(
+      widget.data.length,
+      (index) => GlobalKey(debugLabel: '${widget.language}-letter-$index'),
+    );
+  }
+
+  void _scheduleNextCueVisibility() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients || widget.data.isEmpty) {
+        return;
+      }
+      final nextIndex = (widget.selected + 1) % widget.data.length;
+      final targetContext = _tileKeys[nextIndex].currentContext;
+      final animations = context.read<AppState>().animations;
+      final crossesBanglaGroup =
+          widget.language == 'bangla' && widget.selected == 10;
+      if (nextIndex == 0) {
+        _scrollController.jumpTo(_scrollController.position.minScrollExtent);
+        return;
+      }
+      if (crossesBanglaGroup || targetContext == null) {
+        _scrollToEstimatedNext(nextIndex, animations);
+        return;
+      }
+      Scrollable.ensureVisible(
+        targetContext,
+        duration:
+            animations ? const Duration(milliseconds: 380) : Duration.zero,
+        curve: Curves.easeOutCubic,
+        alignment: 0,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  void _scrollToEstimatedNext(int nextIndex, bool animations) {
+    final position = _scrollController.position;
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = width >= 720
+        ? 8
+        : width >= 480
+            ? 6
+            : 5;
+    final tileExtent = width >= 600 ? 68.0 : 60.0;
+    const spacing = 10.0;
+    const headingExtent = 37.0;
+    const gridPadding = 10.0;
+
+    double gridHeight(int count) {
+      final rows = (count / columns).ceil();
+      return gridPadding + rows * tileExtent + max(0, rows - 1) * spacing;
+    }
+
+    double tileTop;
+    if (widget.language == 'bangla' && nextIndex >= 11) {
+      final consonantHeadingTop = headingExtent + gridHeight(11);
+      if (widget.selected == 10) {
+        tileTop = consonantHeadingTop;
+      } else {
+        final row = (nextIndex - 11) ~/ columns;
+        tileTop = consonantHeadingTop +
+            headingExtent +
+            gridPadding / 2 +
+            row * (tileExtent + spacing);
+      }
+    } else {
+      final row = nextIndex ~/ columns;
+      tileTop = nextIndex == 0
+          ? 0
+          : headingExtent + gridPadding / 2 + row * (tileExtent + spacing);
+    }
+
+    final tileBottom = tileTop + tileExtent;
+    var target = position.pixels;
+    if (tileTop < position.pixels) {
+      target = tileTop - 8;
+    } else if (tileBottom > position.pixels + position.viewportDimension) {
+      target = tileBottom - position.viewportDimension + 8;
+    }
+    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if ((target - position.pixels).abs() < 1) return;
+    if (animations) {
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isBangla = language == 'bangla';
-    final isArabic = language == 'arabic';
+    final isBangla = widget.language == 'bangla';
+    final isArabic = widget.language == 'arabic';
     return Card(
       key: const ValueKey('alphabet-book'),
       margin: const EdgeInsets.fromLTRB(13, 0, 13, 12),
@@ -1223,15 +1585,18 @@ class _AlphabetBook extends StatelessWidget {
         child: Directionality(
           textDirection: isArabic ? TextDirection.rtl : TextDirection.ltr,
           child: CustomScrollView(
+            key: const ValueKey('alphabet-scroll'),
+            controller: _scrollController,
+            cacheExtent: 5000,
             slivers: [
               if (isBangla) ...[
                 const _BookHeading('স্বরবর্ণ'),
                 _letterGrid(context, 0, 11, false),
                 const _BookHeading('ব্যঞ্জনবর্ণ'),
-                _letterGrid(context, 11, data.length, false),
+                _letterGrid(context, 11, widget.data.length, false),
               ] else ...[
                 _BookHeading(isArabic ? 'الحروف العربية' : 'A – Z'),
-                _letterGrid(context, 0, data.length, isArabic),
+                _letterGrid(context, 0, widget.data.length, isArabic),
               ],
               const SliverToBoxAdapter(child: SizedBox(height: 10)),
             ],
@@ -1265,20 +1630,21 @@ class _AlphabetBook extends StatelessWidget {
         delegate: SliverChildBuilderDelegate(
           (context, localIndex) {
             final index = start + localIndex;
-            final active = index == selected;
-            return Material(
+            final active = index == widget.selected;
+            final next = index == (widget.selected + 1) % widget.data.length;
+            final tile = Material(
               color: active ? const Color(0xffffcf36) : Colors.white,
               elevation: active ? 4 : 1,
               borderRadius: BorderRadius.circular(13),
               child: InkWell(
-                key: ValueKey('letter-$language-$index'),
+                key: ValueKey('letter-${widget.language}-$index'),
                 borderRadius: BorderRadius.circular(13),
-                onTap: () => onSelected(index),
+                onTap: () => widget.onSelected(index),
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      data[index].letter,
+                      widget.data[index].letter,
                       textDirection: rtl ? TextDirection.rtl : null,
                       style: TextStyle(
                         fontSize: width >= 600 ? 30 : 27,
@@ -1290,12 +1656,143 @@ class _AlphabetBook extends StatelessWidget {
                 ),
               ),
             );
+            return Semantics(
+              key: _tileKeys[index],
+              button: true,
+              selected: active,
+              excludeSemantics: true,
+              label: next
+                  ? 'পরের অক্ষর ${widget.data[index].letter}'
+                  : widget.data[index].letter,
+              child: next
+                  ? _NextLetterCue(
+                      key:
+                          ValueKey('next-letter-cue-${widget.language}-$index'),
+                      enabled: context.watch<AppState>().animations,
+                      child: tile,
+                    )
+                  : tile,
+            );
           },
           childCount: end - start,
         ),
       ),
     );
   }
+}
+
+class _NextLetterCue extends StatefulWidget {
+  const _NextLetterCue({
+    super.key,
+    required this.enabled,
+    required this.child,
+  });
+
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<_NextLetterCue> createState() => _NextLetterCueState();
+}
+
+class _NextLetterCueState extends State<_NextLetterCue>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    );
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NextLetterCue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    if (widget.enabled) {
+      _controller.repeat();
+    } else {
+      _controller
+        ..stop()
+        ..value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _controller,
+        child: widget.child,
+        builder: (context, child) {
+          final phase = _controller.value;
+          final pulse =
+              widget.enabled && phase < .55 ? sin((phase / .55) * pi) : 0.0;
+          return Transform.scale(
+            scale: 1 + pulse * .05,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(
+                  color: const Color(0xff24bfc9),
+                  width: 2.5 + pulse * 1.5,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color:
+                        const Color(0xff5ee1a2).withOpacity(.38 + pulse * .35),
+                    blurRadius: 7 + pulse * 10,
+                    spreadRadius: 1 + pulse * 2,
+                  ),
+                ],
+              ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(child: child!),
+                  Positioned(
+                    top: 2 - pulse * 3,
+                    right: 2,
+                    child: IgnorePointer(
+                      child: Container(
+                        key: const ValueKey('next-letter-arrow'),
+                        width: 23,
+                        height: 23,
+                        decoration: BoxDecoration(
+                          color: const Color(0xffffd24a),
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.orange.withOpacity(.45),
+                              blurRadius: 5 + pulse * 4,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 18,
+                          color: Color(0xff5c348a),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
 }
 
 class _BookHeading extends StatelessWidget {
@@ -1327,8 +1824,37 @@ class _BookHeading extends StatelessWidget {
       );
 }
 
-void audioMissing(BuildContext c) => ScaffoldMessenger.of(c).showSnackBar(
-    const SnackBar(content: Text('এই শব্দটির অডিও এখনো যোগ করা হয়নি')));
+void audioMissing(BuildContext context) => GameFeedbackOverlay.show(
+      context,
+      const GameFeedback(
+        message: 'এই শব্দটির অডিও এখনো যোগ করা হয়নি',
+        kind: FeedbackKind.info,
+      ),
+    );
+
+class NumberUiMetrics {
+  const NumberUiMetrics._({required this.tablet});
+
+  factory NumberUiMetrics.fromWidth(double width) =>
+      NumberUiMetrics._(tablet: width >= 600);
+
+  final bool tablet;
+  double get menuHeight => tablet ? 154 : 144;
+  double get menuIconRadius => tablet ? 34 : 28;
+  double get menuTitleSize => tablet ? 26 : 22;
+  double get menuDescriptionSize => tablet ? 17 : 16;
+  double get promptSize => tablet ? 34 : 28;
+  double get numberSize => tablet ? 176 : 132;
+  double get countObjectSize => tablet ? 120 : 96;
+  double get answerWidth => tablet ? 132 : 104;
+  double get answerHeight => tablet ? 84 : 72;
+  double get answerTextSize => tablet ? 28 : 24;
+  double get comparisonWidth => tablet ? 210 : 140;
+  double get comparisonHeight => tablet ? 210 : 160;
+  double get comparisonTextSize => tablet ? 112 : 84;
+  double get mascotStripHeight => tablet ? 96 : 74;
+  double get mascotSpacing => tablet ? 10 : 6;
+}
 
 class Numbers extends StatefulWidget {
   const Numbers({super.key});
@@ -1354,6 +1880,9 @@ class _NumbersState extends State<Numbers> {
     final limit = difficulty.maxNumber;
     a = random.nextInt(limit + 1);
     b = random.nextInt(limit + 1);
+    if (activity == 'compare' && a == b) {
+      b = (b + 1) % (limit + 1);
+    }
     if (activity == 'subtract' && b > a) {
       final t = a;
       a = b;
@@ -1383,10 +1912,18 @@ class _NumbersState extends State<Numbers> {
 
   void _choose(int value) {
     if (value != answer) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('আবার চেষ্টা করো — তুমি পারবে!')));
+      AudioService.instance.playEffect('retry');
+      AudioService.instance.playGuide('try_again');
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'আবার চেষ্টা করো — তুমি পারবে!',
+          kind: FeedbackKind.retry,
+        ),
+      );
       return;
     }
+    AudioService.instance.playEffect('correct');
     score++;
     round++;
     if (round >= difficulty.rounds) {
@@ -1403,6 +1940,13 @@ class _NumbersState extends State<Numbers> {
                 });
               }));
     } else {
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'দারুণ! ⭐',
+          kind: FeedbackKind.success,
+        ),
+      );
       setState(_newQuestion);
     }
   }
@@ -1430,24 +1974,9 @@ class _NumbersState extends State<Numbers> {
           Expanded(child: _activity()),
       ])));
 
-  Widget _menu() => ListView(padding: const EdgeInsets.all(14), children: [
-        const Text('তোমার লেভেল বেছে নাও',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-        Wrap(
-            alignment: WrapAlignment.center,
-            spacing: 8,
-            children: Difficulty.values
-                .map((d) => ChoiceChip(
-                    selected: d == difficulty,
-                    label: Text(d.label),
-                    onSelected: (_) => setState(() {
-                          difficulty = d;
-                          _newQuestion();
-                        })))
-                .toList()),
-        const SizedBox(height: 10),
-        ...[
+  Widget _menu() => LayoutBuilder(builder: (context, constraints) {
+        final metrics = NumberUiMetrics.fromWidth(constraints.maxWidth);
+        final activities = [
           (
             'recognize',
             'সংখ্যা চিনি',
@@ -1504,28 +2033,130 @@ class _NumbersState extends State<Numbers> {
             Icons.remove_circle,
             Colors.indigo
           ),
-        ].map((x) => Card(
-            color: x.$5.withOpacity(.92),
-            child: ListTile(
-                contentPadding: const EdgeInsets.all(13),
-                leading: CircleAvatar(
-                    backgroundColor: Colors.white,
-                    child: Icon(x.$4, color: x.$5)),
-                title: Text(x.$2,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900)),
-                subtitle:
-                    Text(x.$3, style: const TextStyle(color: Colors.white)),
-                trailing: const Icon(Icons.play_circle_fill,
-                    color: Colors.white, size: 35),
-                onTap: () => setState(() {
-                      activity = x.$1;
-                      round = score = 0;
-                      _newQuestion();
-                    })))),
-      ]);
+        ];
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Text('তোমার লেভেল বেছে নাও',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: metrics.tablet ? 24 : 20,
+                  fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: Difficulty.values
+                  .map((d) => ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: ChoiceChip(
+                            key: ValueKey('number-difficulty-${d.name}'),
+                            selected: d == difficulty,
+                            label: Text(d.label,
+                                style: const TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.w800)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 10),
+                            onSelected: (_) => setState(() {
+                                  difficulty = d;
+                                  _newQuestion();
+                                })),
+                      ))
+                  .toList()),
+          const SizedBox(height: 12),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: activities.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: metrics.tablet ? 2 : 1,
+              mainAxisExtent: metrics.menuHeight,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 10,
+            ),
+            itemBuilder: (context, index) {
+              final item = activities[index];
+              return Card(
+                margin: EdgeInsets.zero,
+                color: item.$5.withOpacity(.92),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('number-menu-${item.$1}'),
+                  onTap: () => setState(() {
+                    activity = item.$1;
+                    round = score = 0;
+                    _newQuestion();
+                  }),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    child: Row(children: [
+                      CircleAvatar(
+                        radius: metrics.menuIconRadius,
+                        backgroundColor: Colors.white,
+                        child: Icon(item.$4,
+                            color: item.$5,
+                            size: metrics.menuIconRadius * 1.15),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(item.$2,
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: metrics.menuTitleSize,
+                                    fontWeight: FontWeight.w900)),
+                            const SizedBox(height: 4),
+                            Text(item.$3,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: metrics.menuDescriptionSize,
+                                    fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.play_circle_fill,
+                          color: Colors.white, size: metrics.tablet ? 48 : 42),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+          SizedBox(height: metrics.mascotSpacing),
+          _numberMascotStrip(
+            metrics,
+            key: const ValueKey('number-menu-mascot'),
+          ),
+        ]);
+      });
+
+  Widget _numberMascotStrip(NumberUiMetrics metrics, {required Key key}) =>
+      SizedBox(
+        key: key,
+        height: metrics.mascotStripHeight,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: IgnorePointer(
+            child: SizedBox(
+              width: metrics.mascotStripHeight * 1.15,
+              height: metrics.mascotStripHeight,
+              child: const MascotGuide(
+                compact: true,
+                showBubble: false,
+                message: GuideMessage(
+                  bn: 'তুমি পারবে!',
+                  reaction: GuideReaction.happy,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 
   Widget _activity() {
     final entry = objectCatalog[imageId]!;
@@ -1539,73 +2170,133 @@ class _NumbersState extends State<Numbers> {
       'subtract' => '${banglaNumber(a)} − ${banglaNumber(b)} = ?',
       _ => 'এই সংখ্যাটি খুঁজে বের করো: ${banglaNumber(answer)}'
     };
-    return Column(children: [
-      Text('${difficulty.label} • ${round + 1}/${difficulty.rounds} • ⭐ $score',
-          style: const TextStyle(fontWeight: FontWeight.w900)),
-      Padding(
-          padding: const EdgeInsets.all(10),
-          child: Text(prompt,
-              textAlign: TextAlign.center,
-              style:
-                  const TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
-      if (activity == 'compare')
+    return LayoutBuilder(builder: (context, constraints) {
+      final metrics = NumberUiMetrics.fromWidth(constraints.maxWidth);
+      return Column(children: [
+        Text(
+            '${difficulty.label} • ${round + 1}/${difficulty.rounds} • ⭐ $score',
+            style: TextStyle(
+                fontSize: metrics.tablet ? 20 : 16,
+                fontWeight: FontWeight.w900)),
+        Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            child: Text(prompt,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: metrics.promptSize,
+                    fontWeight: FontWeight.w900))),
         Expanded(
-            child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [_numberCard(a), _numberCard(b)]))
-      else if (activity == 'count')
-        Expanded(
-            child: SingleChildScrollView(
+          child: LayoutBuilder(builder: (context, visualConstraints) {
+            if (activity == 'compare') {
+              return SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints:
+                      BoxConstraints(minHeight: visualConstraints.maxHeight),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _numberCard(a, metrics, 'left'),
+                      _numberCard(b, metrics, 'right'),
+                    ],
+                  ),
+                ),
+              );
+            }
+            if (activity == 'count') {
+              return SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Wrap(
-                    alignment: WrapAlignment.center,
-                    children: List.generate(
-                        answer,
-                        (i) => TweenAnimationBuilder<double>(
-                            duration: Duration(milliseconds: 180 + i * 30),
-                            tween: Tween(begin: 0, end: 1),
-                            builder: (_, v, child) =>
-                                Transform.scale(scale: v, child: child),
-                            child: Photo(imageId,
-                                size: difficulty == Difficulty.challenge
-                                    ? 62
-                                    : 78))))))
-      else
-        Expanded(
-            child: Center(
-                child: Text(banglaNumber(activity == 'recognize' ? answer : a),
-                    style: const TextStyle(
-                        fontSize: 92,
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(
+                    answer,
+                    (i) => TweenAnimationBuilder<double>(
+                      key: ValueKey('number-count-object-$i'),
+                      duration: Duration(milliseconds: 180 + i * 30),
+                      tween: Tween(begin: 0, end: 1),
+                      builder: (_, v, child) =>
+                          Transform.scale(scale: v, child: child),
+                      child: Photo(imageId, size: metrics.countObjectSize),
+                    ),
+                  ),
+                ),
+              );
+            }
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints:
+                    BoxConstraints(minHeight: visualConstraints.maxHeight),
+                child: Center(
+                  child: Text(
+                    banglaNumber(activity == 'recognize' ? answer : a),
+                    key: const ValueKey('number-main-display'),
+                    style: TextStyle(
+                        fontSize: metrics.numberSize,
                         color: Colors.red,
-                        fontWeight: FontWeight.w900)))),
-      Padding(
-          padding: const EdgeInsets.all(12),
+                        fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+        SizedBox(height: metrics.mascotSpacing),
+        _numberMascotStrip(
+          metrics,
+          key: const ValueKey('number-mascot'),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 9,
-              runSpacing: 9,
-              children: choices
-                  .map((n) => ElevatedButton(
-                      onPressed: () => _choose(n),
-                      style: ElevatedButton.styleFrom(
-                          minimumSize: const Size(68, 56)),
-                      child: Text('${banglaNumber(n)} / $n',
-                          style: const TextStyle(
-                              fontSize: 20, fontWeight: FontWeight.w900))))
-                  .toList())),
-    ]);
+            alignment: WrapAlignment.center,
+            spacing: 9,
+            runSpacing: 9,
+            children: choices
+                .map((n) => SizedBox(
+                      key: ValueKey('number-answer-$n'),
+                      width: metrics.answerWidth,
+                      height: metrics.answerHeight,
+                      child: ElevatedButton(
+                        onPressed: () => _choose(n),
+                        style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 6)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('${banglaNumber(n)} / $n',
+                              style: TextStyle(
+                                  fontSize: metrics.answerTextSize,
+                                  fontWeight: FontWeight.w900)),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+        ),
+      ]);
+    });
   }
 
-  Widget _numberCard(int n) => InkWell(
-      onTap: () => _choose(n),
-      child: Card(
+  Widget _numberCard(int n, NumberUiMetrics metrics, String position) =>
+      SizedBox(
+        key: ValueKey('number-compare-$position'),
+        width: metrics.comparisonWidth,
+        height: metrics.comparisonHeight,
+        child: Card(
           color: Colors.white,
-          child: Padding(
-              padding: const EdgeInsets.all(25),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _choose(n),
+            child: Center(
               child: Text(banglaNumber(n),
-                  style: const TextStyle(
-                      fontSize: 62,
+                  style: TextStyle(
+                      fontSize: metrics.comparisonTextSize,
                       fontWeight: FontWeight.w900,
-                      color: Colors.indigo)))));
+                      color: Colors.indigo)),
+            ),
+          ),
+        ),
+      );
 }
 
 class KeyboardAdventure extends StatefulWidget {
@@ -1671,9 +2362,13 @@ class _KeyboardAdventureState extends State<KeyboardAdventure> {
                             onPressed: () => setState(() {
                                   value += k;
                                   if (k == target) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                            content: Text('দারুণ! ⭐')));
+                                    GameFeedbackOverlay.show(
+                                      context,
+                                      const GameFeedback(
+                                        message: 'দারুণ! ⭐',
+                                        kind: FeedbackKind.success,
+                                      ),
+                                    );
                                     target =
                                         keys[Random().nextInt(keys.length)];
                                   }
@@ -1722,15 +2417,30 @@ class _QuizState extends State<Quiz> {
   late QuestionDeck<String> deck;
   late String current;
   late List<String> options;
+  Timer? _advanceTimer;
+  bool inputLocked = false;
+  String? selectedAnswer;
+
+  int get totalRounds => quizRoundCount(difficulty);
+
   @override
   void initState() {
     super.initState();
     reset();
   }
 
+  @override
+  void dispose() {
+    _advanceTimer?.cancel();
+    super.dispose();
+  }
+
   void reset() {
+    _advanceTimer?.cancel();
     deck = QuestionDeck(quizIds);
     round = score = 0;
+    inputLocked = false;
+    selectedAnswer = null;
     make();
   }
 
@@ -1740,31 +2450,64 @@ class _QuizState extends State<Quiz> {
       ..shuffle();
     options = [current, ...distractors.take(difficulty.choiceCount - 1)]
       ..shuffle();
+    if (widget.listen) AudioService.instance.playVocabulary(current);
   }
 
   void answer(String id) {
+    if (inputLocked) return;
     if (id != current) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('আবার চেষ্টা করো — তুমি পারবে!')));
+      AudioService.instance.playEffect('retry');
+      AudioService.instance.playGuide('try_again');
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'আবার চেষ্টা করো — তুমি পারবে!',
+          kind: FeedbackKind.retry,
+        ),
+      );
       return;
     }
-    score++;
-    if (round == difficulty.rounds - 1) {
-      context.read<AppState>().complete(score);
-      showDialog(
-          context: context,
-          builder: (_) => Win(
+    AudioService.instance.playEffect('correct');
+    final isFinalRound = round == totalRounds - 1;
+    setState(() {
+      inputLocked = true;
+      selectedAnswer = id;
+      score++;
+    });
+    GameFeedbackOverlay.show(
+      context,
+      const GameFeedback(
+        message: 'দারুণ! ⭐',
+        kind: FeedbackKind.success,
+      ),
+    );
+    final animationsEnabled = context.read<AppState>().animations;
+    _advanceTimer = Timer(
+      Duration(milliseconds: animationsEnabled ? 700 : 250),
+      () {
+        if (!mounted) return;
+        if (isFinalRound) {
+          context.read<AppState>().complete(score);
+          showDialog<void>(
+            context: context,
+            builder: (_) => Win(
               score: score,
               replay: () {
                 Navigator.pop(context);
-                setState(reset);
-              }));
-    } else {
-      setState(() {
-        round++;
-        make();
-      });
-    }
+                if (mounted) setState(reset);
+              },
+            ),
+          );
+          return;
+        }
+        setState(() {
+          round++;
+          inputLocked = false;
+          selectedAnswer = null;
+          make();
+        });
+      },
+    );
   }
 
   @override
@@ -1795,38 +2538,79 @@ class _QuizState extends State<Quiz> {
                   .toList())),
       TweenAnimationBuilder<double>(
           duration: const Duration(milliseconds: 250),
-          tween: Tween(begin: 0, end: (round + 1) / difficulty.rounds),
+          tween: Tween(begin: 0, end: (round + 1) / totalRounds),
           builder: (_, v, __) =>
               LinearProgressIndicator(value: v, minHeight: 9)),
-      Text('রাউন্ড ${round + 1}/${difficulty.rounds} • ⭐ $score',
+      Text('রাউন্ড ${round + 1}/$totalRounds • ⭐ $score',
           style: const TextStyle(fontWeight: FontWeight.w900)),
       if (widget.listen) ...[
-        const Spacer(),
-        IconButton.filled(
-            onPressed: () => audioMissing(context),
-            icon: const Icon(Icons.volume_up, size: 48)),
-        Text('“${correct.bn}” শুনে সঠিক ছবি বেছে নাও')
+        const SizedBox(height: 6),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          IconButton.filled(
+              onPressed: () async {
+                final played =
+                    await AudioService.instance.playVocabulary(current);
+                if (!played && context.mounted) audioMissing(context);
+              },
+              icon: const Icon(Icons.volume_up, size: 36)),
+          const SizedBox(width: 8),
+          Flexible(
+              child: Text('“${correct.bn}” শুনে সঠিক ছবি বেছে নাও',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w900)))
+        ])
       ] else ...[
-        const Spacer(),
+        const SizedBox(height: 12),
         Text('${correct.bn} কোনটি?',
             style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900))
       ],
-      const Spacer(),
+      const SizedBox(height: 10),
       Expanded(
           flex: 4,
-          child: GridView.builder(
-              padding: const EdgeInsets.all(10),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: difficulty == Difficulty.challenge ? 3 : 2,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 8),
-              itemCount: options.length,
-              itemBuilder: (_, i) {
-                final id = options[i];
-                return InkWell(
-                    onTap: () => answer(id),
-                    child: Card(child: Photo(id, size: 130)));
-              })),
+          child: LayoutBuilder(builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 700 ? 3 : 2;
+            return GridView.builder(
+                key: const ValueKey('quiz-answer-grid'),
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 14),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    childAspectRatio: 1,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10),
+                itemCount: options.length,
+                itemBuilder: (_, i) {
+                  final id = options[i];
+                  final selected = inputLocked && selectedAnswer == id;
+                  return AnimatedScale(
+                    key: ValueKey('quiz-option-$id'),
+                    scale: selected ? 1.04 : 1,
+                    duration: const Duration(milliseconds: 180),
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      clipBehavior: Clip.antiAlias,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                        side: BorderSide(
+                          color:
+                              selected ? Colors.green.shade600 : Colors.white,
+                          width: selected ? 4 : 2,
+                        ),
+                      ),
+                      child: InkWell(
+                        key: ValueKey('quiz-answer-$id'),
+                        onTap: inputLocked ? null : () => answer(id),
+                        child: Photo(
+                          id,
+                          width: double.infinity,
+                          height: double.infinity,
+                          contentPadding: const EdgeInsets.all(3),
+                        ),
+                      ),
+                    ),
+                  );
+                });
+          })),
     ])));
   }
 }
@@ -1870,10 +2654,17 @@ class _CountState extends State<Count> {
 
   void ans(int n) {
     if (n != target) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('আবার গুনে দেখো!')));
+      AudioService.instance.playEffect('retry');
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'আবার গুনে দেখো!',
+          kind: FeedbackKind.retry,
+        ),
+      );
       return;
     }
+    AudioService.instance.playEffect('correct');
     score++;
     if (round == difficulty.rounds - 1) {
       context.read<AppState>().complete(score);
@@ -1886,6 +2677,13 @@ class _CountState extends State<Count> {
                 setState(reset);
               }));
     } else {
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'চমৎকার! ঠিক গুনেছ ⭐',
+          kind: FeedbackKind.success,
+        ),
+      );
       setState(next);
     }
   }
@@ -1952,6 +2750,7 @@ class Word extends StatefulWidget {
 class _WordState extends State<Word> {
   bool banglaMode = true;
   int index = 0, score = 0;
+  int _audioRequest = 0;
   List<String> built = [];
   late List<Item> deck;
   late List<String> tiles;
@@ -1959,6 +2758,34 @@ class _WordState extends State<Word> {
   void initState() {
     super.initState();
     reset();
+    _scheduleTargetAudio();
+  }
+
+  String get _audioLanguage => banglaMode ? 'bangla' : 'english';
+
+  Future<void> _playTargetAudio({bool reportMissing = false}) async {
+    final item = deck[index];
+    final service = AudioService.instance;
+    if (!service.hasVocabularyClip(item.imageId, language: _audioLanguage)) {
+      if (reportMissing && mounted) audioMissing(context);
+      return;
+    }
+    await service.playVocabulary(item.imageId, language: _audioLanguage);
+  }
+
+  void _scheduleTargetAudio() {
+    final request = ++_audioRequest;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || request != _audioRequest) return;
+      _playTargetAudio();
+    });
+  }
+
+  @override
+  void dispose() {
+    _audioRequest++;
+    AudioService.instance.stopVoice();
+    super.dispose();
   }
 
   void reset() {
@@ -1976,10 +2803,17 @@ class _WordState extends State<Word> {
   void check() {
     final item = deck[index];
     if (built.join().toUpperCase() != item.parts.join().toUpperCase()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('আবার চেষ্টা করো! চাইলে ইঙ্গিত নাও।')));
+      AudioService.instance.playEffect('retry');
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'আবার চেষ্টা করো! চাইলে ইঙ্গিত নাও।',
+          kind: FeedbackKind.retry,
+        ),
+      );
       return;
     }
+    AudioService.instance.playEffect('correct');
     score++;
     if (index == 7) {
       context.read<AppState>().complete(score);
@@ -1990,12 +2824,21 @@ class _WordState extends State<Word> {
               replay: () {
                 Navigator.pop(context);
                 setState(reset);
+                _scheduleTargetAudio();
               }));
     } else {
+      GameFeedbackOverlay.show(
+        context,
+        const GameFeedback(
+          message: 'দারুণ! শব্দটি ঠিক হয়েছে ⭐',
+          kind: FeedbackKind.success,
+        ),
+      );
       setState(() {
         index++;
         prepare();
       });
+      _scheduleTargetAudio();
     }
   }
 
@@ -2018,16 +2861,38 @@ class _WordState extends State<Word> {
           selected: {
             banglaMode
           },
-          onSelectionChanged: (v) => setState(() {
-                banglaMode = v.first;
-                reset();
-              })),
+          onSelectionChanged: (v) {
+            setState(() {
+              banglaMode = v.first;
+              reset();
+            });
+            _scheduleTargetAudio();
+          }),
       Text('${index + 1}/8 • ⭐ $score',
           textAlign: TextAlign.center,
           style: const TextStyle(fontWeight: FontWeight.w900)),
       Center(child: Photo(item.imageId, size: 175)),
-      Text(item.english,
-          textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        Flexible(
+          child: Text(item.english,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 18)),
+        ),
+        const SizedBox(width: 8),
+        Semantics(
+          button: true,
+          label: banglaMode ? 'শব্দটি আবার শুনুন' : 'Replay the word',
+          child: IconButton.filledTonal(
+            key: const Key('word-audio-replay'),
+            tooltip: banglaMode ? 'আবার শুনুন' : 'Listen again',
+            onPressed: () => _playTargetAudio(reportMissing: true),
+            icon: Icon(AudioService.instance
+                    .hasVocabularyClip(item.imageId, language: _audioLanguage)
+                ? Icons.volume_up_rounded
+                : Icons.volume_off_rounded),
+          ),
+        ),
+      ]),
       Container(
           margin: const EdgeInsets.all(13),
           height: 62,
@@ -2107,6 +2972,7 @@ class _MemoryState extends State<Memory> {
 
   void tap(int i) {
     if (busy || found.contains(i) || first == i) return;
+    AudioService.instance.playEffect('flip');
     setState(() {
       if (first == null) {
         first = i;
@@ -2118,20 +2984,21 @@ class _MemoryState extends State<Memory> {
           if (found.length == cards.length) {
             final pairs = cards.length ~/ 2;
             context.read<AppState>().complete(pairs);
-            Future.delayed(
-                const Duration(milliseconds: 250),
-                () => showDialog(
-                    context: context,
-                    builder: (_) => Win(
-                        score: pairs,
-                        replay: () {
-                          Navigator.pop(context);
-                          setState(() {
-                            newDeck();
-                            found.clear();
-                            first = null;
-                          });
-                        })));
+            Future.delayed(const Duration(milliseconds: 250), () {
+              if (!mounted) return;
+              showDialog(
+                  context: context,
+                  builder: (_) => Win(
+                      score: pairs,
+                      replay: () {
+                        Navigator.pop(context);
+                        setState(() {
+                          newDeck();
+                          found.clear();
+                          first = null;
+                        });
+                      }));
+            });
           }
         } else {
           busy = true;
@@ -2224,284 +3091,1117 @@ class Trace extends StatefulWidget {
   State<Trace> createState() => _TraceState();
 }
 
-class _TraceState extends State<Trace> {
-  final List<Offset?> points = [];
-  String lessonKey = 'bangla-ক';
-  bool demonstrating = true;
-  bool completed = false;
+enum TracePhase { introducing, demonstrating, practicing, completed }
+
+class _TraceState extends State<Trace> with TickerProviderStateMixin {
+  String lessonKey = 'bangla-অ';
+  String traceLanguage = 'bangla';
+  TracePhase phase = TracePhase.introducing;
+  bool lessonOpen = false;
+  bool completionShown = false;
   int demoVersion = 0;
   Size canvasSize = const Size(300, 300);
+  VectorLessonGeometry? geometry;
+  final List<StrokeCoverageTracker> strokeCoverage = [];
+  int activeStroke = 0;
+  bool validGesture = false;
+  int? activePointer;
+  bool showIdleHint = false;
+  Timer? _demoTimer;
+  Timer? _introTimer;
+  Timer? _idleHintTimer;
+  late final AnimationController _demoController;
+  late final AnimationController _fadeController;
+  late final AnimationController _hintController;
+  late final Map<String, ScrollController> _launcherScrollControllers;
 
   LetterStrokeLesson get lesson => letterStrokeLessons[lessonKey]!;
 
   @override
   void initState() {
     super.initState();
-    _startDemo();
-  }
-
-  void _startDemo() {
-    final version = ++demoVersion;
-    demonstrating = true;
-    completed = false;
-    points.clear();
-    Future<void>.delayed(const Duration(milliseconds: 2200), () {
-      if (mounted && version == demoVersion) {
-        setState(() => demonstrating = false);
-      }
-    });
-  }
-
-  void _choose(String key) {
-    setState(() {
-      lessonKey = key;
-      _startDemo();
-    });
-  }
-
-  double _accuracy(Size size) {
-    final drawn = points.whereType<Offset>().toList();
-    if (drawn.length < 8) return 0;
-    final guide = <Offset>[];
-    for (final stroke in lesson.strokes) {
-      for (var i = 0; i < stroke.length - 1; i++) {
-        for (var step = 0; step <= 12; step++) {
-          final point = Offset.lerp(stroke[i], stroke[i + 1], step / 12)!;
-          guide.add(Offset(point.dx * size.width, point.dy * size.height));
-        }
-      }
-    }
-    if (guide.isEmpty) return 0;
-    final tolerance = min(size.width, size.height) * lesson.tolerance;
-    final near = drawn.where((point) {
-      return guide.any((target) => (target - point).distance <= tolerance);
-    }).length;
-    final coverage = guide.where((target) {
-      return drawn.any((point) => (target - point).distance <= tolerance);
-    }).length;
-    return min(near / drawn.length, coverage / guide.length);
-  }
-
-  void _finish(Size size) {
-    if (_accuracy(size) >= lesson.completionThreshold) {
-      setState(() => completed = true);
-      context.read<AppState>().complete(1);
-      context.read<AppState>().traceCompleted(lessonKey);
-      showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          backgroundColor: const Color(0xfffff7bf),
-          title: const Text('দারুণ লিখেছ! ⭐', textAlign: TextAlign.center),
-          content: const MascotGuide(
-            compact: true,
-            message: GuideMessage(
-              bn: 'চমৎকার! এবার পরের অক্ষরটি চেষ্টা করি।',
-              reaction: GuideReaction.celebrate,
-            ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(context);
-                final keys = letterStrokeLessons.keys.toList();
-                _choose(keys[(keys.indexOf(lessonKey) + 1) % keys.length]);
-              },
-              child: const Text('পরের অক্ষর'),
-            ),
-          ],
-        ),
-      );
-    } else {
-      setState(() {
-        completed = false;
-        points.clear();
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('তুমি পারবে! বিন্দুর কাছ দিয়ে আবার আঁকো।')),
-      );
-    }
+    _demoController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    );
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
+      value: 1,
+    );
+    _hintController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    );
+    _launcherScrollControllers = {
+      for (final language in const ['bangla', 'english', 'arabic'])
+        language: ScrollController(),
+    };
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-          body: Sky(
-              child: Column(children: [
-        Row(children: [
-          IconButton.filled(
-              onPressed: () => context.pop(),
-              icon: const Icon(Icons.arrow_back)),
-          const Expanded(child: Wood('লিখে শিখি'))
-        ]),
-        Wrap(
-            spacing: 8,
-            children: letterStrokeLessons.entries
-                .map((entry) => ChoiceChip(
-                    selected: lessonKey == entry.key,
-                    label: Text(entry.value.letter,
-                        style: const TextStyle(fontSize: 21)),
-                    onSelected: (_) => _choose(entry.key)))
-                .toList()),
-        SizedBox(
-          height: 82,
-          child: MascotGuide(
-            compact: true,
-            message: GuideMessage(
-              bn: completed
-                  ? 'দারুণ! অক্ষরটি খুব সুন্দর হয়েছে।'
-                  : demonstrating
-                      ? 'আগে দেখো—বিন্দু ধরে কীভাবে ${lesson.letter} লিখতে হয়।'
-                      : 'এবার তোমার আঙুল দিয়ে ${lesson.letter} লিখো।',
-              reaction: completed
-                  ? GuideReaction.celebrate
-                  : demonstrating
-                      ? GuideReaction.point
-                      : GuideReaction.speak,
+  void dispose() {
+    _demoTimer?.cancel();
+    _introTimer?.cancel();
+    _idleHintTimer?.cancel();
+    _demoController.dispose();
+    _fadeController.dispose();
+    _hintController.dispose();
+    for (final controller in _launcherScrollControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadLesson() async {
+    _demoTimer?.cancel();
+    _introTimer?.cancel();
+    _idleHintTimer?.cancel();
+    _hintController.stop();
+    _demoController.stop();
+    _fadeController.stop();
+    final version = ++demoVersion;
+    setState(() {
+      phase = TracePhase.introducing;
+      completionShown = false;
+      geometry = null;
+      strokeCoverage.clear();
+      activeStroke = 0;
+      validGesture = false;
+      activePointer = null;
+      showIdleHint = false;
+    });
+    final loaded = await TracingGeometryRepository.instance.load(lesson);
+    if (!mounted || version != demoVersion) return;
+    setState(() {
+      geometry = loaded;
+      strokeCoverage.addAll(loaded.strokes.map((_) => StrokeCoverageTracker(
+            segmentCount: lesson.assist.coverageSegments,
+          )));
+    });
+    final audioIndex = _lessonAudioIndex;
+    final played = audioIndex != null &&
+            AudioService.instance.hasLessonClip(traceLanguage, audioIndex)
+        ? await AudioService.instance
+            .playPronunciationAndWait(audioIndex, traceLanguage)
+        : false;
+    if (!mounted || version != demoVersion) return;
+    _introTimer = Timer(
+      Duration(milliseconds: played ? 160 : 180),
+      () {
+        if (!mounted || version != demoVersion) return;
+        _runDemonstration(version, nextPhase: TracePhase.practicing);
+      },
+    );
+  }
+
+  List<MapEntry<String, LetterStrokeLesson>> _languageLessons(
+          [String? language]) =>
+      letterStrokeLessons.entries
+          .where((entry) => entry.value.language == (language ?? traceLanguage))
+          .toList(growable: false);
+
+  int? get _lessonAudioIndex {
+    final lessons = EducationalContentRepository.lessonsFor(traceLanguage);
+    final letter = lesson.letter;
+    final index = lessons.indexWhere((item) => traceLanguage == 'english'
+        ? item.letter.split(' ').first == letter
+        : item.letter == letter);
+    return index < 0 ? null : index;
+  }
+
+  Item? get _lessonContent {
+    final index = _lessonAudioIndex;
+    final lessons = EducationalContentRepository.lessonsFor(traceLanguage);
+    return index == null ? null : lessons[index];
+  }
+
+  Future<bool> _playLessonAudio() async {
+    final index = _lessonAudioIndex;
+    if (index == null ||
+        !AudioService.instance.hasLessonClip(traceLanguage, index)) {
+      return false;
+    }
+    return AudioService.instance.playPronunciation(index, traceLanguage);
+  }
+
+  Future<void> _runDemonstration(
+    int version, {
+    required TracePhase nextPhase,
+  }) async {
+    _demoTimer?.cancel();
+    _demoController
+      ..stop()
+      ..value = 0;
+    _fadeController
+      ..stop()
+      ..value = 1;
+    if (mounted) setState(() => phase = TracePhase.demonstrating);
+    AudioService.instance.playEffect('stroke_start');
+    AudioService.instance.playGuide('watch_first');
+    final animationsEnabled = context.read<AppState>().animations;
+    if (!animationsEnabled) {
+      _demoController.value = 1;
+      _demoTimer = Timer(const Duration(milliseconds: 650), () {
+        if (!mounted || version != demoVersion) return;
+        _fadeController.value = 0;
+        setState(() => phase = nextPhase);
+        if (nextPhase == TracePhase.practicing) _scheduleIdleHint();
+        AudioService.instance.playGuide(
+            nextPhase == TracePhase.completed ? 'great' : 'your_turn');
+      });
+      return;
+    }
+    try {
+      await _demoController.forward(from: 0).orCancel;
+      if (!mounted || version != demoVersion) return;
+      await _fadeController.reverse(from: 1).orCancel;
+      if (!mounted || version != demoVersion) return;
+      setState(() => phase = nextPhase);
+      if (nextPhase == TracePhase.practicing) _scheduleIdleHint();
+      AudioService.instance
+          .playGuide(nextPhase == TracePhase.completed ? 'great' : 'your_turn');
+    } on TickerCanceled {
+      // A new letter or route replaced this demonstration.
+    }
+  }
+
+  void _replayDemonstration() {
+    if (geometry == null ||
+        phase == TracePhase.demonstrating ||
+        phase == TracePhase.introducing) {
+      return;
+    }
+    if (phase == TracePhase.completed) {
+      for (final coverage in strokeCoverage) {
+        coverage.clear();
+      }
+      activeStroke = 0;
+      completionShown = false;
+    }
+    final returnPhase = phase;
+    final version = ++demoVersion;
+    _runDemonstration(
+      version,
+      nextPhase: returnPhase == TracePhase.completed
+          ? TracePhase.practicing
+          : returnPhase,
+    );
+  }
+
+  void _openLesson(String key) {
+    lessonKey = key;
+    traceLanguage = letterStrokeLessons[key]!.language;
+    lessonOpen = true;
+    _loadLesson();
+  }
+
+  void _closeLesson() {
+    _introTimer?.cancel();
+    _demoTimer?.cancel();
+    _idleHintTimer?.cancel();
+    _demoController.stop();
+    _fadeController.stop();
+    _hintController.stop();
+    demoVersion++;
+    AudioService.instance.stopVoice();
+    setState(() {
+      lessonOpen = false;
+      geometry = null;
+      strokeCoverage.clear();
+      activePointer = null;
+      showIdleHint = false;
+    });
+  }
+
+  void _chooseLanguage(String language) {
+    if (traceLanguage == language) return;
+    setState(() => traceLanguage = language);
+  }
+
+  Offset _viewBoxPoint(Offset localPosition) {
+    final loaded = geometry!;
+    return TraceViewport.contain(canvasSize, loaded.viewBox)
+        .toViewBox(localPosition);
+  }
+
+  void _hideIdleHint() {
+    _idleHintTimer?.cancel();
+    _hintController.stop();
+    if (showIdleHint && mounted) setState(() => showIdleHint = false);
+  }
+
+  void _scheduleIdleHint() {
+    _idleHintTimer?.cancel();
+    if (phase != TracePhase.practicing ||
+        activeStroke >= strokeCoverage.length) {
+      return;
+    }
+    _idleHintTimer = Timer(lesson.assist.idleHintDelay, () {
+      if (!mounted || phase != TracePhase.practicing || activePointer != null) {
+        return;
+      }
+      setState(() => showIdleHint = true);
+      if (context.read<AppState>().animations) {
+        _hintController.repeat(reverse: true);
+      }
+    });
+  }
+
+  bool _isNearActivePath(PathProjection projection) {
+    final loaded = geometry;
+    if (loaded == null) return false;
+    final viewport = TraceViewport.contain(canvasSize, loaded.viewBox);
+    return projection.distance * viewport.scale <=
+        lesson.assist.touchToleranceDp;
+  }
+
+  void _pointerDown(PointerDownEvent event) {
+    final loaded = geometry;
+    if (phase != TracePhase.practicing ||
+        loaded == null ||
+        activeStroke >= loaded.strokes.length ||
+        activePointer != null) {
+      return;
+    }
+    final point = _viewBoxPoint(event.localPosition);
+    final stroke = loaded.strokes[activeStroke];
+    final projection = stroke.project(point);
+    final accepted = _isNearActivePath(projection);
+    _hideIdleHint();
+    setState(() {
+      activePointer = accepted ? event.pointer : null;
+      validGesture = accepted;
+      if (accepted) strokeCoverage[activeStroke].begin(projection.fraction);
+    });
+    if (!accepted) _scheduleIdleHint();
+  }
+
+  void _pointerMove(PointerMoveEvent event) {
+    final loaded = geometry;
+    if (!validGesture ||
+        activePointer != event.pointer ||
+        loaded == null ||
+        activeStroke >= loaded.strokes.length) {
+      return;
+    }
+    final point = _viewBoxPoint(event.localPosition);
+    final projection = loaded.strokes[activeStroke].project(point);
+    if (!_isNearActivePath(projection)) return;
+    setState(() {
+      strokeCoverage[activeStroke].update(projection.fraction);
+    });
+    if (strokeCoverage[activeStroke].coverage >=
+        loaded.strokes[activeStroke].requiredCoverage) {
+      _pointerUp(event);
+    }
+  }
+
+  void _pointerUp(PointerEvent event) {
+    if (activePointer != event.pointer) return;
+    final loaded = geometry;
+    if (loaded == null || activeStroke >= loaded.strokes.length) return;
+    final stroke = loaded.strokes[activeStroke];
+    final coverage = strokeCoverage[activeStroke];
+    coverage.endGesture();
+    final accepted = isGuidedStrokeComplete(
+      validStart: validGesture,
+      progress: coverage.coverage,
+      requiredCoverage: stroke.requiredCoverage,
+    );
+    setState(() {
+      if (accepted) {
+        coverage.complete();
+        activeStroke++;
+        AudioService.instance.playEffect('stroke_complete');
+      }
+      validGesture = false;
+      activePointer = null;
+    });
+    if (accepted &&
+        lesson.assist.autoFinish &&
+        activeStroke == loaded.strokes.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _completeLesson());
+    } else {
+      _scheduleIdleHint();
+    }
+  }
+
+  void _completeLesson() {
+    final loaded = geometry;
+    if (!mounted ||
+        completionShown ||
+        loaded == null ||
+        activeStroke != loaded.strokes.length) {
+      return;
+    }
+    _idleHintTimer?.cancel();
+    _hintController.stop();
+    completionShown = true;
+    AudioService.instance.playEffect('celebrate');
+    AudioService.instance.playGuide('great');
+    setState(() {
+      phase = TracePhase.completed;
+      showIdleHint = false;
+      activePointer = null;
+    });
+    final state = context.read<AppState>();
+    if (!state.tracedLetters.contains(lessonKey)) state.complete(1);
+    state.traceCompleted(lessonKey);
+  }
+
+  void _nextLesson() {
+    if (phase != TracePhase.completed) return;
+    final entries = _languageLessons();
+    final index = entries.indexWhere((entry) => entry.key == lessonKey);
+    AudioService.instance.playGuide('next_letter');
+    _openLesson(entries[(index + 1) % entries.length].key);
+  }
+
+  void _clearTrace() {
+    if (phase == TracePhase.introducing || phase == TracePhase.demonstrating) {
+      return;
+    }
+    setState(() {
+      for (final coverage in strokeCoverage) {
+        coverage.clear();
+      }
+      activeStroke = 0;
+      phase = TracePhase.practicing;
+      completionShown = false;
+      validGesture = false;
+      activePointer = null;
+      showIdleHint = false;
+    });
+    _scheduleIdleHint();
+  }
+
+  Offset? _practiceHintPoint(Size size) {
+    final loaded = geometry;
+    if (!showIdleHint ||
+        loaded == null ||
+        activeStroke >= loaded.strokes.length ||
+        activeStroke >= strokeCoverage.length) {
+      return null;
+    }
+    final fraction = strokeCoverage[activeStroke].nextIncompleteFraction;
+    return TraceViewport.contain(size, loaded.viewBox)
+        .toCanvas(loaded.strokes[activeStroke].pointAt(fraction));
+  }
+
+  Offset? _demonstrationPoint(Size size) {
+    final loaded = geometry;
+    if (loaded == null || loaded.strokes.isEmpty) return null;
+    final total = loaded.strokes.fold<double>(0, (sum, s) => sum + s.length);
+    var target = total * _demoController.value;
+    for (final stroke in loaded.strokes) {
+      if (target <= stroke.length) {
+        return TraceViewport.contain(size, loaded.viewBox)
+            .toCanvas(stroke.pointAt(target / stroke.length));
+      }
+      target -= stroke.length;
+    }
+    return TraceViewport.contain(size, loaded.viewBox)
+        .toCanvas(loaded.strokes.last.pointAt(1));
+  }
+
+  Widget _buildLauncher(BuildContext context) {
+    final entries = _languageLessons();
+    final traced = context.watch<AppState>().tracedLetters;
+    final grid = GridView.builder(
+      key: ValueKey('trace-launcher-grid-$traceLanguage'),
+      controller: _launcherScrollControllers[traceLanguage],
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 30),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 112,
+        mainAxisExtent: 96,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: entries.length,
+      itemBuilder: (_, index) {
+        final entry = entries[index];
+        final complete = traced.contains(entry.key);
+        return Semantics(
+          button: true,
+          label: '${entry.value.letter} লেখা শিখি',
+          child: Card(
+            key: ValueKey('trace-letter-${entry.key}'),
+            elevation: 5,
+            color: complete ? const Color(0xffffe27a) : Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: BorderSide(
+                color: complete
+                    ? const Color(0xffffa600)
+                    : const Color(0xff55aee8),
+                width: 2.5,
+              ),
+            ),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _openLesson(entry.key),
+              child: Stack(
+                children: [
+                  Center(
+                    child: Text(
+                      entry.value.letter,
+                      style: const TextStyle(
+                        fontSize: 42,
+                        color: Color(0xff174b79),
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  if (complete)
+                    const Positioned(
+                      right: 7,
+                      top: 6,
+                      child: Icon(Icons.star_rounded,
+                          color: Color(0xffff9700), size: 22),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    return SafeArea(
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton.filled(
+                key: const ValueKey('trace-launcher-back'),
+                onPressed: () => context.pop(),
+                icon: const Icon(Icons.arrow_back),
+              ),
+              const Expanded(child: Wood('লিখে শিখি')),
+              const SizedBox(width: 48),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 9,
+            children: [
+              for (final entry in const [
+                ('bangla', 'বাংলা'),
+                ('english', 'English'),
+                ('arabic', 'العربية'),
+              ])
+                _TraceLanguageChip(
+                  key: ValueKey('trace-language-${entry.$1}'),
+                  selected: traceLanguage == entry.$1,
+                  label: entry.$2,
+                  onTap: () => _chooseLanguage(entry.$1),
+                ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 15, 16, 3),
+            child: Text(
+              'যে অক্ষরটি লিখতে চাও, সেটিতে ট্যাপ করো',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: Color(0xff573118),
+              ),
+            ),
+          ),
+          Expanded(
+            child: traceLanguage == 'arabic'
+                ? Directionality(textDirection: TextDirection.rtl, child: grid)
+                : grid,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLesson(BuildContext context) {
+    final content = _lessonContent;
+    final audioIndex = _lessonAudioIndex;
+    final audioAvailable = audioIndex != null &&
+        AudioService.instance.hasLessonClip(traceLanguage, audioIndex);
+    final busy =
+        phase == TracePhase.introducing || phase == TracePhase.demonstrating;
+    final instruction = switch (phase) {
+      TracePhase.introducing =>
+        content == null ? lesson.letter : '${lesson.letter} — ${content.word}',
+      TracePhase.demonstrating => 'আগে ভালো করে দেখো',
+      TracePhase.practicing => 'এবার তুমি নিজে লেখো',
+      TracePhase.completed => 'দারুণ! খুব সুন্দর হয়েছে ⭐',
+    };
+    return SafeArea(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Column(
+            children: [
+              SizedBox(
+                height: 58,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      key: const ValueKey('trace-close-lesson'),
+                      tooltip: 'অক্ষর বাছাইয়ে ফিরুন',
+                      onPressed: _closeLesson,
+                      icon: const Icon(Icons.close_rounded, size: 30),
+                    ),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: Container(
+                          key: ValueKey(instruction),
+                          margin: const EdgeInsets.symmetric(horizontal: 8),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xfffffff0).withOpacity(.94),
+                            borderRadius: BorderRadius.circular(22),
+                            border: Border.all(
+                                color: const Color(0xffffb323), width: 2),
+                          ),
+                          child: Text(
+                            instruction,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xff573118),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    IconButton.filledTonal(
+                      key: const ValueKey('trace-speaker'),
+                      tooltip:
+                          audioAvailable ? 'অক্ষরটি শুনুন' : 'অডিও পাওয়া যায়নি',
+                      onPressed:
+                          audioAvailable ? () => _playLessonAudio() : null,
+                      icon: Icon(audioAvailable
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_off_rounded),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    canvasSize = Size(
+                        constraints.maxWidth, max(1, constraints.maxHeight));
+                    return Listener(
+                      key: const ValueKey('trace-canvas'),
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown:
+                          phase == TracePhase.practicing ? _pointerDown : null,
+                      onPointerMove:
+                          phase == TracePhase.practicing ? _pointerMove : null,
+                      onPointerUp:
+                          phase == TracePhase.practicing ? _pointerUp : null,
+                      onPointerCancel:
+                          phase == TracePhase.practicing ? _pointerUp : null,
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([
+                          _demoController,
+                          _fadeController,
+                          _hintController
+                        ]),
+                        builder: (_, __) {
+                          final hand = _demonstrationPoint(canvasSize);
+                          final practiceHand = _practiceHintPoint(canvasSize);
+                          return Stack(
+                            fit: StackFit.expand,
+                            clipBehavior: Clip.none,
+                            children: [
+                              CustomPaint(
+                                painter: TracePaint(
+                                  geometry,
+                                  strokeCoverage,
+                                  activeStroke,
+                                  phase: phase,
+                                  demonstrationProgress: _demoController.value,
+                                  demonstrationOpacity: _fadeController.value,
+                                ),
+                              ),
+                              if (phase == TracePhase.demonstrating &&
+                                  hand != null)
+                                Positioned(
+                                  key: const ValueKey('trace-hand-guide'),
+                                  left: hand.dx - 25,
+                                  top: hand.dy - 20,
+                                  child: IgnorePointer(
+                                    child: Transform.rotate(
+                                      angle: -.35,
+                                      child: const Icon(
+                                        Icons.touch_app_rounded,
+                                        size: 54,
+                                        color: Color(0xffffb02e),
+                                        shadows: [
+                                          Shadow(
+                                              color: Colors.white,
+                                              blurRadius: 7),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (phase == TracePhase.practicing &&
+                                  practiceHand != null)
+                                Positioned(
+                                  key: const ValueKey('trace-idle-hand-hint'),
+                                  left: practiceHand.dx - 27,
+                                  top: practiceHand.dy -
+                                      24 +
+                                      (_hintController.value * 10),
+                                  child: IgnorePointer(
+                                    child: Transform.scale(
+                                      scale: 1 + _hintController.value * .08,
+                                      child: const Icon(
+                                        Icons.touch_app_rounded,
+                                        size: 58,
+                                        color: Color(0xffffa51f),
+                                        shadows: [
+                                          Shadow(
+                                              color: Colors.white,
+                                              blurRadius: 10),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (phase == TracePhase.completed)
+                                const _TraceCelebration(),
+                            ],
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+              SizedBox(
+                height: 92,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    const SizedBox(width: 92),
+                    if (phase == TracePhase.completed) ...[
+                      _TraceRoundButton(
+                        key: const ValueKey('trace-replay'),
+                        icon: Icons.replay_rounded,
+                        label: 'আবার',
+                        color: const Color(0xffff9e22),
+                        onTap: _replayDemonstration,
+                      ),
+                      const SizedBox(width: 12),
+                      _TraceRoundButton(
+                        key: const ValueKey('trace-next'),
+                        icon: Icons.arrow_forward_rounded,
+                        label: 'পরেরটি',
+                        color: const Color(0xff6d35e8),
+                        onTap: _nextLesson,
+                      ),
+                    ] else ...[
+                      _TraceRoundButton(
+                        key: const ValueKey('trace-clear'),
+                        icon: Icons.delete_sweep_rounded,
+                        label: 'মুছুন',
+                        color: Colors.orange,
+                        onTap: busy ? null : _clearTrace,
+                      ),
+                      const SizedBox(width: 9),
+                      _TraceRoundButton(
+                        key: const ValueKey('trace-replay'),
+                        icon: Icons.replay_rounded,
+                        label: busy ? 'দেখছি' : 'দেখাও',
+                        color: const Color(0xff6d35e8),
+                        onTap: busy ? null : _replayDemonstration,
+                      ),
+                    ],
+                    const SizedBox(width: 12),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Positioned(
+            left: 2,
+            bottom: 3,
+            child: IgnorePointer(
+              child: MascotGuide(
+                compact: true,
+                showBubble: false,
+                message: GuideMessage(
+                  bn: instruction,
+                  reaction: phase == TracePhase.completed
+                      ? GuideReaction.celebrate
+                      : phase == TracePhase.demonstrating
+                          ? GuideReaction.point
+                          : GuideReaction.happy,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Theme(
+      data: Theme.of(context).copyWith(splashFactory: InkRipple.splashFactory),
+      child: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            const _TraceForestBackdrop(),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(
+                  scale: Tween(begin: .98, end: 1.0).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: KeyedSubtree(
+                key: ValueKey(lessonOpen ? 'lesson' : 'launcher'),
+                child: lessonOpen
+                    ? _buildLesson(context)
+                    : _buildLauncher(context),
+              ),
+            ),
+          ],
+        ),
+      ));
+}
+
+class _TraceRoundButton extends StatelessWidget {
+  const _TraceRoundButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        enabled: onTap != null,
+        label: label,
+        child: Material(
+          color: onTap == null ? Colors.grey.shade400 : color,
+          elevation: onTap == null ? 0 : 5,
+          borderRadius: BorderRadius.circular(26),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: SizedBox(
+              width: 92,
+              height: 58,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, color: Colors.white, size: 27),
+                  Text(label,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12)),
+                ],
+              ),
             ),
           ),
         ),
-        Expanded(
-          child: LayoutBuilder(builder: (context, constraints) {
-            canvasSize = Size(
-                constraints.maxWidth - 24, max(1, constraints.maxHeight - 12));
-            return Container(
-              key: const ValueKey('trace-canvas'),
-              margin: const EdgeInsets.fromLTRB(12, 5, 12, 7),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.lightBlue, width: 3),
+      );
+}
+
+class _TraceLanguageChip extends StatelessWidget {
+  const _TraceLanguageChip({
+    super.key,
+    required this.selected,
+    required this.label,
+    required this.onTap,
+  });
+  final bool selected;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            constraints: const BoxConstraints(minHeight: 52, minWidth: 92),
+            padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 9),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xffffdf71) : Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: selected
+                    ? const Color(0xffff9e22)
+                    : const Color(0xff477c9e),
+                width: selected ? 3 : 2,
               ),
-              clipBehavior: Clip.antiAlias,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: demonstrating
-                    ? null
-                    : (d) => setState(() => points.add(d.localPosition)),
-                onPanUpdate: demonstrating
-                    ? null
-                    : (d) => setState(() => points.add(d.localPosition)),
-                onPanEnd: demonstrating
-                    ? null
-                    : (_) => setState(() => points.add(null)),
-                child: TweenAnimationBuilder<double>(
-                  key: ValueKey('demo-$lessonKey-$demoVersion'),
-                  duration: const Duration(milliseconds: 2000),
-                  tween: Tween(begin: 0, end: demonstrating ? 1 : 1),
-                  builder: (_, progress, __) => CustomPaint(
-                    painter: TracePaint(
-                      points,
-                      lesson,
-                      demonstrationProgress: demonstrating ? progress : 1,
-                      completed: completed,
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
+              boxShadow: selected
+                  ? const [
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 6,
+                        offset: Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w900,
+                color: Color(0xff173f5d),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+class _TraceCelebration extends StatelessWidget {
+  const _TraceCelebration();
+
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(
+        child: Stack(
+          children: [
+            Positioned(
+                left: 28,
+                top: 35,
+                child: Text('⭐', style: TextStyle(fontSize: 32))),
+            Positioned(
+                right: 35,
+                top: 70,
+                child: Text('✨', style: TextStyle(fontSize: 34))),
+            Positioned(
+                left: 55,
+                bottom: 55,
+                child: Text('🎉', style: TextStyle(fontSize: 34))),
+            Positioned(
+                right: 50,
+                bottom: 35,
+                child: Text('⭐', style: TextStyle(fontSize: 28))),
+          ],
+        ),
+      );
+}
+
+class _TraceForestBackdrop extends StatelessWidget {
+  const _TraceForestBackdrop();
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xff5ed1f5), Color(0xffbff4e0), Color(0xff91e55a)],
+            stops: [0, .68, 1],
+          ),
+        ),
+        child: Stack(
+          children: [
+            Positioned(left: -35, top: 65, child: _TraceTree()),
+            Positioned(right: -35, top: 95, child: _TraceTree()),
+            Positioned(
+                left: 42,
+                top: 54,
+                child: Icon(Icons.cloud, color: Colors.white70, size: 72)),
+            Positioned(
+                right: 70,
+                top: 30,
+                child: Icon(Icons.cloud, color: Colors.white60, size: 58)),
+          ],
+        ),
+      );
+}
+
+class _TraceTree extends StatelessWidget {
+  const _TraceTree();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 125,
+        height: 240,
+        child: Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            Positioned(
+              top: 82,
+              child: Container(
+                width: 33,
+                height: 158,
+                decoration: BoxDecoration(
+                  color: const Color(0xffb86b25),
+                  borderRadius: BorderRadius.circular(20),
                 ),
               ),
-            );
-          }),
+            ),
+            const Icon(Icons.park_rounded, size: 132, color: Color(0xff38bd49)),
+          ],
         ),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Bounce(
-              label: 'মুছুন',
-              icon: Icons.clear,
-              color: Colors.orange,
-              onTap: () => setState(() {
-                    points.clear();
-                    completed = false;
-                  })),
-          const SizedBox(width: 10),
-          LayoutBuilder(builder: (context, constraints) {
-            return Bounce(
-              label: demonstrating ? 'আগে দেখো' : 'শেষ করেছি',
-              icon: demonstrating ? Icons.visibility : Icons.check,
-              onTap: demonstrating ? () {} : () => _finish(canvasSize),
-            );
-          })
-        ]),
-        const SizedBox(height: 20),
-      ])));
+      );
 }
 
 class TracePaint extends CustomPainter {
   TracePaint(
-    this.points,
-    this.lesson, {
+    this.geometry,
+    this.strokeCoverage,
+    this.activeStroke, {
+    required this.phase,
     required this.demonstrationProgress,
-    required this.completed,
+    required this.demonstrationOpacity,
   });
-  final List<Offset?> points;
-  final LetterStrokeLesson lesson;
+  final VectorLessonGeometry? geometry;
+  final List<StrokeCoverageTracker> strokeCoverage;
+  final int activeStroke;
+  final TracePhase phase;
   final double demonstrationProgress;
-  final bool completed;
+  final double demonstrationOpacity;
+
+  static Paint progressPaint(VectorLessonGeometry geometry) => Paint()
+    ..color = const Color(0xffef3340)
+    ..strokeWidth = geometry.guideWidth * 1.12
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..style = PaintingStyle.stroke;
 
   // Flutter's Canvas/Size names are shortened here to keep the dense painter
   // calculations readable.
   @override
   // ignore: avoid_renaming_method_parameters
   void paint(Canvas c, Size s) {
-    final t = TextPainter(
-        text: TextSpan(
-            text: lesson.letter,
-            style: TextStyle(
-                fontSize: min(s.width, s.height) * .65,
-                color: completed
-                    ? Colors.green.withOpacity(.22)
-                    : Colors.grey.shade200,
-                fontWeight: FontWeight.w900)),
-        textDirection:
-            lesson.language == 'arabic' ? TextDirection.rtl : TextDirection.ltr)
-      ..layout();
-    t.paint(c, Offset((s.width - t.width) / 2, (s.height - t.height) / 2));
-
+    final loaded = geometry;
+    if (loaded == null) return;
+    final viewport = TraceViewport.contain(s, loaded.viewBox);
+    c.save();
+    c.translate(viewport.offset.dx, viewport.offset.dy);
+    c.scale(viewport.scale);
     final guidePaint = Paint()
-      ..color = Colors.blueGrey.withOpacity(.55)
-      ..strokeWidth = 4
-      ..strokeCap = StrokeCap.round;
-    final demoPaint = Paint()
-      ..color = completed ? Colors.green : Colors.orange
-      ..strokeWidth = 12
+      ..color = phase == TracePhase.completed
+          ? const Color(0xffef3340)
+          : const Color(0xff17616a).withOpacity(.52)
+      ..strokeWidth = loaded.guideWidth * 1.45
       ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
-    final allSegments = lesson.strokes
-        .fold<int>(0, (count, stroke) => count + max(0, stroke.length - 1));
-    var segmentIndex = 0;
-    for (final stroke in lesson.strokes) {
-      final scaled = stroke
-          .map((point) => Offset(point.dx * s.width, point.dy * s.height))
-          .toList();
-      for (final point in scaled) {
-        c.drawCircle(point, 5, guidePaint);
+    final demoPaint = Paint()
+      ..color = const Color(0xffffad25).withOpacity(demonstrationOpacity)
+      ..strokeWidth = loaded.traceWidth * 1.45
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final totalLength =
+        loaded.strokes.fold<double>(0, (sum, item) => sum + item.length);
+    var consumed = 0.0;
+    for (var strokeIndex = 0;
+        strokeIndex < loaded.strokes.length;
+        strokeIndex++) {
+      final stroke = loaded.strokes[strokeIndex];
+      guidePaint.color = phase == TracePhase.completed
+          ? const Color(0xffef3340)
+          : strokeIndex == activeStroke && phase == TracePhase.practicing
+              ? const Color(0xff17616a)
+              : const Color(0xff17616a).withOpacity(.48);
+      c.drawPath(stroke.path, guidePaint);
+      if (phase == TracePhase.demonstrating ||
+          (phase == TracePhase.practicing && strokeIndex == activeStroke)) {
+        final dotPaint = Paint()..color = Colors.white.withOpacity(.95);
+        final dotCount = min(7, max(3, (stroke.length / 150).floor()));
+        for (var dot = 0; dot <= dotCount; dot++) {
+          c.drawCircle(stroke.pointAt(dot / dotCount), 11, dotPaint);
+        }
       }
-      for (var i = 0; i < scaled.length - 1; i++) {
-        c.drawLine(scaled[i], scaled[i + 1], guidePaint);
-        final visible = allSegments == 0
-            ? 1.0
-            : (demonstrationProgress * allSegments - segmentIndex)
-                .clamp(0.0, 1.0);
-        if (visible > 0) {
-          c.drawLine(
-            scaled[i],
-            Offset.lerp(scaled[i], scaled[i + 1], visible)!,
-            demoPaint,
+      final visibleLength = phase == TracePhase.demonstrating
+          ? (demonstrationProgress * totalLength - consumed)
+              .clamp(0.0, stroke.length)
+          : 0.0;
+      if (visibleLength > 0) {
+        var remaining = visibleLength;
+        for (final metric in stroke.metrics) {
+          if (remaining <= 0) break;
+          final end = min(metric.length, remaining);
+          c.drawPath(metric.extractPath(0, end), demoPaint);
+          remaining -= end;
+        }
+      }
+      consumed += stroke.length;
+      final isActive = stroke.order - 1 == activeStroke;
+      final showMarkers = phase == TracePhase.demonstrating ||
+          (phase == TracePhase.practicing && isActive);
+      if (showMarkers) {
+        final fractions = phase == TracePhase.practicing
+            ? <double>[
+                strokeIndex < strokeCoverage.length
+                    ? strokeCoverage[strokeIndex].nextIncompleteFraction
+                    : 0,
+              ]
+            : stroke.guideFractions;
+        for (final fraction in fractions) {
+          final point = stroke.pointAt(fraction);
+          c.drawCircle(
+            point,
+            phase == TracePhase.practicing && isActive ? 25 : 12,
+            Paint()
+              ..color = isActive
+                  ? Colors.green.shade600
+                  : Colors.green.withOpacity(.62),
           );
         }
-        segmentIndex++;
-      }
-      if (scaled.isNotEmpty) {
-        c.drawCircle(scaled.first, 10, Paint()..color = Colors.green);
       }
     }
-    final p = Paint()
-      ..color = completed ? Colors.green : Colors.blue
-      ..strokeWidth = 10
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < points.length - 1; i++) {
-      if (points[i] != null && points[i + 1] != null) {
-        c.drawLine(points[i]!, points[i + 1]!, p);
+    final finishedPaint = progressPaint(loaded);
+    final activePaint = progressPaint(loaded);
+
+    if (phase == TracePhase.completed) {
+      for (final stroke in loaded.strokes) {
+        c.drawPath(stroke.path, finishedPaint);
+      }
+    } else {
+      for (var index = 0;
+          index < loaded.strokes.length && index < strokeCoverage.length;
+          index++) {
+        final paint = index < activeStroke ? finishedPaint : activePaint;
+        for (final range in strokeCoverage[index].ranges) {
+          final overlap = .5 / strokeCoverage[index].segmentCount;
+          c.drawPath(
+            loaded.strokes[index].extractFractionRange(
+              max(0, range.start - overlap),
+              min(1, range.end + overlap),
+            ),
+            paint,
+          );
+        }
       }
     }
+    c.restore();
   }
 
   @override
@@ -2566,6 +4266,7 @@ class Discovery extends StatelessWidget {
                 return GestureDetector(
                     onTap: () {
                       context.read<AppState>().discover();
+                      AudioService.instance.playVocabulary(imageId);
                       showModalBottomSheet(
                           context: context,
                           builder: (_) => Padding(
@@ -2581,7 +4282,14 @@ class Discovery extends StatelessWidget {
                                     Text(entry.ar,
                                         textDirection: TextDirection.rtl),
                                     FilledButton.icon(
-                                        onPressed: () => audioMissing(context),
+                                        onPressed: () async {
+                                          final played = await AudioService
+                                              .instance
+                                              .playVocabulary(imageId);
+                                          if (!played && context.mounted) {
+                                            audioMissing(context);
+                                          }
+                                        },
                                         icon: const Icon(Icons.volume_up),
                                         label: const Text('শুনুন'))
                                   ])));

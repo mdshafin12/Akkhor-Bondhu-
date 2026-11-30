@@ -1,0 +1,68 @@
+{
+  "version": 2,
+  "pronunciation": {
+    "bangla": [
+      "00.mp3", "01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3",
+      "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3",
+      "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3",
+      "18.mp3", "19.mp3", "20.mp3", "21.mp3", "22.mp3", "23.mp3",
+      "24.mp3", "25.mp3", "26.mp3", "27.mp3"
+    ],
+    "english": [
+      "00.mp3", "01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3",
+      "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3",
+      "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3",
+      "18.mp3", "19.mp3", "20.mp3", "21.mp3", "22.mp3", "23.mp3",
+      "24.mp3", "25.mp3"
+    ],
+    "arabic": [
+      "00.mp3", "01.mp3", "02.mp3", "03.mp3", "04.mp3", "05.mp3",
+      "06.mp3", "07.mp3", "08.mp3", "09.mp3", "10.mp3", "11.mp3",
+      "12.mp3", "13.mp3", "14.mp3", "15.mp3", "16.mp3", "17.mp3",
+      "18.mp3", "19.mp3", "20.mp3", "21.mp3", "22.mp3", "23.mp3",
+      "24.mp3", "25.mp3", "26.mp3", "27.mp3"
+    ]
+  },
+  "vocabulary": {
+    "bangla": [
+    "mango", "apple", "banana", "orange", "grapes", "watermelon",
+    "pineapple", "guava", "jackfruit", "cat", "dog", "cow", "goat",
+    "elephant", "lion", "tiger", "rabbit", "horse", "monkey", "parrot",
+    "crow", "duck", "hen", "pigeon", "eagle", "rice", "bread", "egg",
+    "fish", "milk", "cake", "book", "pencil", "chair", "table", "clock",
+    "bag", "school_bus", "sun", "moon", "tree", "flower", "rose", "cloud",
+    "rain", "river", "car", "bus", "bicycle", "train", "airplane", "boat",
+    "ball", "blocks", "doll", "teddy", "kite", "toy_car", "tomato",
+    "potato", "carrot", "eggplant", "spinach", "mother", "father", "baby",
+    "hand", "eye", "ear", "nose", "foot", "bangladesh_flag", "rickshaw",
+    "shaheed_minar", "water_lily_bd", "red_color", "blue_color", "circle",
+    "square", "triangle"
+    ],
+    "english": [
+      "apple", "ball", "cat", "dog", "fish", "book", "mango", "milk",
+      "duck", "lion", "rose", "train"
+    ]
+  },
+  "guide": {
+    "welcome": "assets/audio/guide/welcome.mp3",
+    "home_prompt": "assets/audio/guide/home_prompt.mp3",
+    "watch_first": "assets/audio/guide/watch_first.mp3",
+    "your_turn": "assets/audio/guide/your_turn.mp3",
+    "great": "assets/audio/guide/great.mp3",
+    "try_again": "assets/audio/guide/try_again.mp3",
+    "next_letter": "assets/audio/guide/next_letter.mp3"
+  },
+  "effects": {
+    "tap": "assets/audio/effects/tap.m4a",
+    "correct": "assets/audio/effects/correct.m4a",
+    "retry": "assets/audio/effects/retry.m4a",
+    "star": "assets/audio/effects/star.m4a",
+    "flip": "assets/audio/effects/flip.m4a",
+    "stroke_start": "assets/audio/effects/stroke_start.m4a",
+    "stroke_complete": "assets/audio/effects/stroke_complete.m4a",
+    "celebrate": "assets/audio/effects/celebrate.m4a"
+  },
+  "music": {
+    "home": "assets/audio/music/learning_loop.m4a"
+  }
+}

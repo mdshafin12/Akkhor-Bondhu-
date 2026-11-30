@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-letter="ব" data-guide-width="52" data-trace-width="22">
+ <g id="strokes" fill="none" stroke="#b0bec5" stroke-width="52" stroke-linecap="round" stroke-linejoin="round">
+  <path id="stroke-1" data-order="1" data-guides="0" data-required="0.72" d="M 157.0 154.0 C 248.2 154.5 589.8 157.2 704.0 157.0 C 818.2 156.8 819.0 153.7 842.0 153.0"/>
+  <path id="stroke-2" data-order="2" data-guides="0,0.5" data-required="0.72" d="M 246.0 490.0 C 247.8 486.7 248.5 477.2 257.0 470.0 C 265.5 462.8 259.0 466.2 297.0 447.0 C 335.0 427.8 431.0 379.2 485.0 355.0 C 539.0 330.8 584.5 312.8 621.0 302.0 C 657.5 291.2 690.2 292.0 704.0 290.0"/>
+  <path id="stroke-3" data-order="3" data-guides="0,0.5" data-required="0.72" d="M 705.0 158.0 C 704.8 180.0 703.8 183.7 704.0 290.0 C 704.2 396.3 707.2 710.2 706.0 796.0 C 704.8 881.8 698.5 803.5 697.0 805.0"/>
+  <path id="stroke-4" data-order="4" data-guides="0" data-required="0.72" d="M 175.0 465.0 L 245.0 491.0"/>
+  <path id="stroke-5" data-order="5" data-guides="0,0.5" data-required="0.72" d="M 246.0 492.0 C 248.0 501.2 240.3 533.5 258.0 547.0 C 275.7 560.5 320.3 561.3 352.0 573.0 C 383.7 584.7 415.0 597.8 448.0 617.0 C 481.0 636.2 525.2 668.5 550.0 688.0 C 574.8 707.5 583.3 719.0 597.0 734.0 C 610.7 749.0 615.5 766.2 632.0 778.0 C 648.5 789.8 685.3 800.5 696.0 805.0"/>
+  <path id="stroke-6" data-order="6" data-guides="0" data-required="0.72" d="M 697.0 806.0 L 704.0 841.0"/>
+ </g>
+</svg>

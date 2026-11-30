@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" data-letter="H" data-guide-width="64" data-trace-width="28">
+  <path id="stroke-1" data-order="1" data-guides="0" data-required="0.55" d="M 220 140 L 220 850"/>
+  <path id="stroke-2" data-order="2" data-guides="0" data-required="0.55" d="M 780 140 L 780 850"/>
+  <path id="stroke-3" data-order="3" data-guides="0" data-required="0.55" d="M 220 490 L 780 490"/>
+</svg>

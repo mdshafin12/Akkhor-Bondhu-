@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+export 'tracing_geometry.dart';
+
 enum GuideReaction { idle, point, speak, happy, retry, celebrate }
 
 class GuideMessage {
@@ -185,53 +187,3 @@ class GuideOverlay extends StatelessWidget {
         ],
       );
 }
-
-class LetterStrokeLesson {
-  const LetterStrokeLesson({
-    required this.language,
-    required this.letter,
-    required this.strokes,
-    this.tolerance = .13,
-    this.completionThreshold = .68,
-  });
-
-  final String language;
-  final String letter;
-  final List<List<Offset>> strokes;
-  final double tolerance;
-  final double completionThreshold;
-}
-
-const letterStrokeLessons = <String, LetterStrokeLesson>{
-  'bangla-অ': LetterStrokeLesson(language: 'bangla', letter: 'অ', strokes: [
-    [Offset(.28, .18), Offset(.28, .82)],
-    [Offset(.28, .26), Offset(.62, .24), Offset(.72, .44), Offset(.54, .58)],
-    [Offset(.52, .58), Offset(.72, .72), Offset(.62, .84)],
-  ]),
-  'bangla-আ': LetterStrokeLesson(language: 'bangla', letter: 'আ', strokes: [
-    [Offset(.24, .18), Offset(.24, .82)],
-    [Offset(.24, .28), Offset(.58, .24), Offset(.68, .44), Offset(.48, .58)],
-    [Offset(.60, .16), Offset(.60, .82)],
-  ]),
-  'bangla-ক': LetterStrokeLesson(language: 'bangla', letter: 'ক', strokes: [
-    [Offset(.24, .20), Offset(.72, .20)],
-    [Offset(.48, .20), Offset(.48, .80)],
-    [Offset(.48, .48), Offset(.25, .68), Offset(.54, .82), Offset(.76, .60)],
-  ]),
-  'english-A': LetterStrokeLesson(language: 'english', letter: 'A', strokes: [
-    [Offset(.20, .82), Offset(.50, .16), Offset(.80, .82)],
-    [Offset(.34, .58), Offset(.66, .58)],
-  ]),
-  'english-B': LetterStrokeLesson(language: 'english', letter: 'B', strokes: [
-    [Offset(.28, .16), Offset(.28, .84)],
-    [Offset(.28, .16), Offset(.70, .18), Offset(.70, .48), Offset(.28, .49)],
-    [Offset(.28, .49), Offset(.73, .50), Offset(.72, .82), Offset(.28, .84)],
-  ]),
-  'arabic-ا': LetterStrokeLesson(language: 'arabic', letter: 'ا', strokes: [
-    [Offset(.54, .16), Offset(.50, .84)],
-  ]),
-  'arabic-ب': LetterStrokeLesson(language: 'arabic', letter: 'ب', strokes: [
-    [Offset(.78, .38), Offset(.70, .70), Offset(.28, .70), Offset(.18, .48)],
-    [Offset(.48, .82), Offset(.49, .84)],
-  ]),
-};
