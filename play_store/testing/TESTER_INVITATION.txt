@@ -1,0 +1,10 @@
+বিষয়: অক্ষর বন্ধু Android game-এর closed test-এ আমন্ত্রণ
+
+অক্ষর বন্ধু শিশুদের বাংলা, English, Arabic, সংখ্যা ও মজার game শেখায়। Google Play-এর closed test-এ সাহায্য করতে নিচের opt-in link খুলে tester হিসেবে যোগ দিন, Play Store থেকে app install করুন এবং অন্তত ১৪ দিন opted-in থাকুন।
+
+Opt-in link: [PLAY CONSOLE থেকে link বসান]
+Feedback: shafin@fionetix.com
+
+অনুগ্রহ করে startup, audio, অক্ষর শেখা, tracing, Number World, games, Parent Zone এবং progress reset ব্যবহার করুন। Crash, কাটা লেখা/ছবি, ভুল audio, ভুল answer বা confusing interaction দেখলে screenshotসহ জানান।
+
+কোনো বাস্তব শিশুর ব্যক্তিগত তথ্য feedback-এ পাঠাবেন না।

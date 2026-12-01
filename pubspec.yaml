@@ -1,5 +1,5 @@
 name: akkhor_bondhu
-description: "A new Flutter project."
+description: "A colorful offline alphabet, number, vocabulary, and educational game for children."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -91,6 +91,14 @@ flutter:
     - assets/tracing/bangla/
     - assets/tracing/english/
     - assets/tracing/arabic/
+
+  fonts:
+    - family: AkkhorBengali
+      fonts:
+        - asset: assets/fonts/NotoSansBengali.ttf
+    - family: AkkhorArabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

@@ -9,6 +9,7 @@ import 'game_core.dart';
 import 'audio_service.dart';
 import 'guide_system.dart';
 import 'game_feedback_overlay.dart';
+import 'privacy_policy.dart';
 export 'content_catalog.dart';
 export 'game_core.dart';
 export 'guide_system.dart';
@@ -235,7 +236,8 @@ final router = GoRouter(initialLocation: '/', routes: [
           GuideOverlay(child: Discovery(id: s.pathParameters['id']!))),
   GoRoute(path: '/mission', builder: (_, __) => const Mission()),
   GoRoute(path: '/settings', builder: (_, __) => const Settings()),
-  GoRoute(path: '/parent', builder: (_, __) => const ParentGate())
+  GoRoute(path: '/parent', builder: (_, __) => const ParentGate()),
+  GoRoute(path: '/privacy', builder: (_, __) => const PrivacyPolicyScreen())
 ]);
 
 class AkkhorApp extends StatelessWidget {
@@ -259,7 +261,8 @@ class AkkhorApp extends StatelessWidget {
             colorScheme:
                 ColorScheme.fromSeed(seedColor: const Color(0xff0ca9ea)),
             scaffoldBackgroundColor: const Color(0xffdff7ff),
-            fontFamilyFallback: const ['Noto Sans Bengali', 'Noto Sans Arabic'],
+            fontFamily: 'AkkhorBengali',
+            fontFamilyFallback: const ['AkkhorArabic'],
             textTheme: const TextTheme(
                 bodyMedium: TextStyle(fontWeight: FontWeight.w600))));
   }
@@ -473,7 +476,7 @@ class _BounceState extends State<Bounce> {
                   border: Border.all(color: Colors.white, width: 3),
                   boxShadow: [
                     BoxShadow(
-                        color: widget.color.withOpacity(.4),
+                        color: widget.color.withValues(alpha: .4),
                         blurRadius: 8,
                         offset: const Offset(0, 5))
                   ]),
@@ -758,7 +761,7 @@ class _HomeState extends State<Home> {
                     child: Container(
                         decoration: BoxDecoration(
                             gradient: LinearGradient(
-                                colors: [c.$4.withOpacity(.72), c.$4]),
+                                colors: [c.$4.withValues(alpha: .72), c.$4]),
                             borderRadius: BorderRadius.circular(24),
                             border: Border.all(color: Colors.white, width: 3),
                             boxShadow: const [
@@ -1052,57 +1055,10 @@ class Profile extends StatelessWidget {
   const Profile({super.key});
 
   Future<void> _editName(BuildContext context, AppState state) async {
-    final controller = TextEditingController(text: state.name);
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title:
-              Text(state.name.isEmpty ? 'নাম যোগ করুন' : 'নাম পরিবর্তন করুন'),
-          content: TextField(
-            key: const Key('profile-name-field'),
-            controller: controller,
-            autofocus: true,
-            maxLength: 30,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'শিশুর নাম (ঐচ্ছিক)',
-              hintText: 'নাম লিখুন',
-              border: OutlineInputBorder(),
-            ),
-            onSubmitted: (value) async {
-              await state.updateName(value);
-              if (dialogContext.mounted) Navigator.pop(dialogContext);
-            },
-          ),
-          actions: [
-            if (state.name.isNotEmpty)
-              TextButton(
-                key: const Key('profile-name-clear'),
-                onPressed: () async {
-                  await state.updateName('');
-                  if (dialogContext.mounted) Navigator.pop(dialogContext);
-                },
-                child: const Text('নাম মুছুন'),
-              ),
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('বাতিল'),
-            ),
-            FilledButton(
-              key: const Key('profile-name-save'),
-              onPressed: () async {
-                await state.updateName(controller.text);
-                if (dialogContext.mounted) Navigator.pop(dialogContext);
-              },
-              child: const Text('সংরক্ষণ'),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      controller.dispose();
-    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _ProfileNameDialog(state: state),
+    );
   }
 
   @override
@@ -1159,6 +1115,67 @@ class Profile extends StatelessWidget {
         Text(a),
         Text(b, style: const TextStyle(fontWeight: FontWeight.w900))
       ]));
+}
+
+class _ProfileNameDialog extends StatefulWidget {
+  const _ProfileNameDialog({required this.state});
+
+  final AppState state;
+
+  @override
+  State<_ProfileNameDialog> createState() => _ProfileNameDialogState();
+}
+
+class _ProfileNameDialogState extends State<_ProfileNameDialog> {
+  late final TextEditingController controller =
+      TextEditingController(text: widget.state.name);
+
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String value) async {
+    await widget.state.updateName(value);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(
+            widget.state.name.isEmpty ? 'নাম যোগ করুন' : 'নাম পরিবর্তন করুন'),
+        content: TextField(
+          key: const Key('profile-name-field'),
+          controller: controller,
+          autofocus: true,
+          maxLength: 30,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            labelText: 'শিশুর নাম (ঐচ্ছিক)',
+            hintText: 'নাম লিখুন',
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: _save,
+        ),
+        actions: [
+          if (widget.state.name.isNotEmpty)
+            TextButton(
+              key: const Key('profile-name-clear'),
+              onPressed: () => _save(''),
+              child: const Text('নাম মুছুন'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            key: const Key('profile-name-save'),
+            onPressed: () => _save(controller.text),
+            child: const Text('সংরক্ষণ'),
+          ),
+        ],
+      );
 }
 
 class Learn extends StatefulWidget {
@@ -1750,8 +1767,8 @@ class _NextLetterCueState extends State<_NextLetterCue>
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color:
-                        const Color(0xff5ee1a2).withOpacity(.38 + pulse * .35),
+                    color: const Color(0xff5ee1a2)
+                        .withValues(alpha: .38 + pulse * .35),
                     blurRadius: 7 + pulse * 10,
                     spreadRadius: 1 + pulse * 2,
                   ),
@@ -1774,7 +1791,7 @@ class _NextLetterCueState extends State<_NextLetterCue>
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.orange.withOpacity(.45),
+                              color: Colors.orange.withValues(alpha: .45),
                               blurRadius: 5 + pulse * 4,
                             ),
                           ],
@@ -2077,7 +2094,7 @@ class _NumbersState extends State<Numbers> {
               final item = activities[index];
               return Card(
                 margin: EdgeInsets.zero,
-                color: item.$5.withOpacity(.92),
+                color: item.$5.withValues(alpha: .92),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   key: ValueKey('number-menu-${item.$1}'),
@@ -3660,7 +3677,8 @@ class _TraceState extends State<Trace> with TickerProviderStateMixin {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 14, vertical: 8),
                           decoration: BoxDecoration(
-                            color: const Color(0xfffffff0).withOpacity(.94),
+                            color:
+                                const Color(0xfffffff0).withValues(alpha: .94),
                             borderRadius: BorderRadius.circular(22),
                             border: Border.all(
                                 color: const Color(0xffffb323), width: 2),
@@ -4107,13 +4125,13 @@ class TracePaint extends CustomPainter {
     final guidePaint = Paint()
       ..color = phase == TracePhase.completed
           ? const Color(0xffef3340)
-          : const Color(0xff17616a).withOpacity(.52)
+          : const Color(0xff17616a).withValues(alpha: .52)
       ..strokeWidth = loaded.guideWidth * 1.45
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke;
     final demoPaint = Paint()
-      ..color = const Color(0xffffad25).withOpacity(demonstrationOpacity)
+      ..color = const Color(0xffffad25).withValues(alpha: demonstrationOpacity)
       ..strokeWidth = loaded.traceWidth * 1.45
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
@@ -4129,11 +4147,11 @@ class TracePaint extends CustomPainter {
           ? const Color(0xffef3340)
           : strokeIndex == activeStroke && phase == TracePhase.practicing
               ? const Color(0xff17616a)
-              : const Color(0xff17616a).withOpacity(.48);
+              : const Color(0xff17616a).withValues(alpha: .48);
       c.drawPath(stroke.path, guidePaint);
       if (phase == TracePhase.demonstrating ||
           (phase == TracePhase.practicing && strokeIndex == activeStroke)) {
-        final dotPaint = Paint()..color = Colors.white.withOpacity(.95);
+        final dotPaint = Paint()..color = Colors.white.withValues(alpha: .95);
         final dotCount = min(7, max(3, (stroke.length / 150).floor()));
         for (var dot = 0; dot <= dotCount; dot++) {
           c.drawCircle(stroke.pointAt(dot / dotCount), 11, dotPaint);
@@ -4172,7 +4190,7 @@ class TracePaint extends CustomPainter {
             Paint()
               ..color = isActive
                   ? Colors.green.shade600
-                  : Colors.green.withOpacity(.62),
+                  : Colors.green.withValues(alpha: .62),
           );
         }
       }
@@ -4396,7 +4414,13 @@ class Settings extends StatelessWidget {
             leading: const Icon(Icons.lock),
             title: const Text('Parent Zone'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/parent'))
+            onTap: () => context.push('/parent')),
+        ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('গোপনীয়তা নীতি'),
+            subtitle: const Text('Privacy Policy'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/privacy'))
       ]))
     ])));
   }
@@ -4475,6 +4499,14 @@ class _ParentGateState extends State<ParentGate> {
                                   },
                                   child: const Text('হ্যাঁ'))
                             ])))),
+        Card(
+            child: ListTile(
+                leading:
+                    const Icon(Icons.privacy_tip_outlined, color: Colors.blue),
+                title: const Text('গোপনীয়তা নীতি'),
+                subtitle: const Text('Privacy Policy'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/privacy'))),
       ],
     ])));
   }

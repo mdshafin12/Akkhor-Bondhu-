@@ -191,7 +191,9 @@ class AudioService with WidgetsBindingObserver {
 
   Future<bool> playVocabulary(String id, {String language = 'bangla'}) async {
     if (!_soundEnabled ||
-        !(_manifest?.vocabulary[language]?.contains(id) ?? false)) return false;
+        !(_manifest?.vocabulary[language]?.contains(id) ?? false)) {
+      return false;
+    }
     return _playVoice(
       'assets/audio/vocabulary/$language/$id.mp3',
       'vocabulary:$language:$id',

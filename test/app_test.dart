@@ -1,4 +1,5 @@
 import 'package:akkhor_bondhu/main.dart';
+import 'package:akkhor_bondhu/privacy_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -246,6 +247,8 @@ void main() {
       Size(412, 915),
       Size(800, 1280),
     ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       await tester.pumpWidget(ChangeNotifierProvider.value(
@@ -1416,5 +1419,20 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Apple'), findsOneWidget);
+  });
+
+  testWidgets('privacy policy is available offline with the correct contact',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: PrivacyPolicyScreen()),
+    );
+    expect(find.text('অক্ষর বন্ধু — Privacy Policy'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('shafin@fionetix.com'),
+      450,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('shafin@fionetix.com'), findsOneWidget);
+    expect(find.text('English summary'), findsOneWidget);
   });
 }
